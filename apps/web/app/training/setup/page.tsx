@@ -100,11 +100,11 @@ export default function TrainingSetupPage() {
   if(!token)return <section className="ux-card space-y-3"><h1>Flexible training</h1><p>Sign in to review your own saved training.</p><Link href="/login?next=%2Ftraining%2Fsetup">Sign in</Link></section>;
   return <div className="mx-auto max-w-3xl space-y-5">
     <h1>{enrolled?'Your current training':hasLegacyPlan?'Welcome back':recovery?.plans.length||recovery?.next.sequence_id?'Start a fresh training sequence':'Set up Flexible training'}</h1>
-    {restartIds?<section className="ux-card space-y-3">
+    {restartIds?preview?null:<section className="ux-card space-y-3">
       <h2>{getProgramDisplayName({id:program})}</h2>
       <p>You have two saved weeks. Start from Week 1 in Flexible training without choosing dates.</p>
       <p>We’ll check both weeks for activity first. Nothing changes until you confirm.</p>
-      {!preview?<button className="ux-button ux-button-primary w-full min-h-[48px]" disabled={busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void review()}>{busy?'Checking both weeks…':'Start fresh from Week 1'}</button>:null}
+      <button className="ux-button ux-button-primary w-full min-h-[48px]" disabled={busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void review()}>{busy?'Checking both weeks…':'Start fresh from Week 1'}</button>
     </section>:<p className="ux-muted">Follow original source workouts at your pace. Dates are optional; expected frequency never compresses their exercises, sets or instructions.</p>}
     {recovery?.plans.length && !enrolled && !restartIds?<section className="ux-card space-y-4" aria-label="Earlier workout plans">
       <h2>Your earlier workout plans</h2>
@@ -138,7 +138,7 @@ export default function TrainingSetupPage() {
       </form>}
       {preview?<section className="ux-card space-y-4" aria-label="Flexible enrollment preview">
         <h2>{restartIds?'Review your restart':'Review original source workouts'}</h2>
-        {restartIds?<><p>{timezone} · Flexible training</p>
+        {restartIds?<><p>{getProgramDisplayName({id:program})} · {timezone} · Flexible training</p>
           <ul>{recovery?.plans.filter(plan=>restartIds.includes(plan.plan_id)).map(plan=><li key={plan.plan_id}>Week {plan.program_week} · {formatCalendarDate(plan.week_start)} · {plan.completed_workouts??'Unverified'} completed workouts</li>)}</ul>
           {preview.available?<p>Both calendar weeks will be archived. All history stays saved. Your first workout opens in Today, ready for you to start.</p>:<Link href="/history">View training history</Link>}
         </>:null}
