@@ -182,6 +182,43 @@ def _legacy_pending(db, user):
     return pending
 
 
+def recovery_context(db, user):
+    """Read-only discovery using the same outstanding-work owner as enrollment.
+
+    Calendar windows are presentation only. Effective coverage describes work;
+    retained evidence (including undone work) still prevents conversion.
+    """
+    pending_ids = {plan.id for plan in _legacy_pending(db, user)}
+    snapshots = {row.id: row for row in db.query(WorkoutOccurrence).filter_by(user_id=user.id).all()}
+    rows = _rows(db, user.id)
+    plans = []
+    for plan in db.query(WorkoutPlan).filter_by(user_id=user.id).order_by(WorkoutPlan.week_start, WorkoutPlan.id).all():
+        if (plan.payload.get('schedule') or {}).get('mode') == 'selected_dates_superseded_v1':
+            continue
+        sessions = []
+        actual_dates = []
+        for session in identified_sessions(plan, snapshots):
+            receipts = [row for row in rows if row.workout_occurrence_id == session['workout_occurrence_id']]
+            actual_dates.extend(row.performed_local_date for row in receipts if row.performed_local_date is not None)
+            coverage = _coverage(session, receipts)
+            sessions.append({'name': session.get('title') or session.get('name') or 'Saved workout',
+                'scheduled_date': session.get('scheduled_date') or session.get('date'),
+                'coverage': {key: coverage[key] for key in ('known', 'required', 'completed', 'complete')}})
+        known = bool(sessions) and all(session['coverage']['known'] for session in sessions)
+        completed = sum(session['coverage']['complete'] for session in sessions)
+        plans.append({'plan_id': plan.id, 'week_start': plan.week_start.isoformat(),
+            'program_id': plan.payload.get('program_template_id'),
+            'program_week': (plan.payload.get('mesocycle') or {}).get('authored_week_index'),
+            'outstanding': plan.id in pending_ids, 'sessions': sessions,
+            'last_training_date': max(actual_dates).isoformat() if actual_dates else None,
+            'completed_workouts': completed if known else None,
+            'remaining_workouts': len(sessions) - completed if known else None})
+    return {'plans': plans, 'outstanding_count': len(pending_ids),
+        'switch_plan_id': next(iter(pending_ids)) if len(pending_ids) == 1 else None,
+        'next': next_training(db, user),
+        'decision_owner': 'app.flexible_training._legacy_pending'}
+
+
 def enrollment_preview(db, user, payload):
     try:
         ZoneInfo(payload.timezone)

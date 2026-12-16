@@ -300,3 +300,18 @@ test("a late response from the other week preserves the newer valid preview", as
   await act(async () => { releaseOld(Response.json(context)); });
   expect(screen.getByRole("button", { name: "Activate selected dates" })).toBeInTheDocument();
 });
+
+test('recognized historical scheduling conflicts lead to recovery instead of retry', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input, init) => {
+    if (String(input).endsWith('/plan/selected-dates/preview')) return Response.json({detail:{
+      code:'training_recovery_required', message:'Welcome back. Review your earlier workout plans to choose how to continue.'
+    }}, {status:409});
+    return originalFetch(input, init);
+  });
+  render(<WeekPage />); await chooseDates();
+  fireEvent.click(screen.getByRole('button', {name:'Preview selected dates'}));
+  expect(await screen.findByRole('link', {name:'Review earlier workouts'})).toHaveAttribute('href','/training/setup');
+  expect(screen.queryByRole('button', {name:'Retry preview'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', {name:'Activate selected dates'})).not.toBeInTheDocument();
+});

@@ -12,6 +12,7 @@ function server(options:{legacy?:boolean;nextWeekOnly?:boolean;blocked?:boolean;
  vi.stubGlobal('fetch',vi.fn(async(input,init)=>{
   const url=String(input);
   if(url.endsWith('/profile'))return Response.json({selected_program_id:program,scheduling_timezone:'America/New_York',schedule_mode:options.legacy?'calendar':'flexible',expected_sessions_per_week:null});
+  if(url.endsWith('/training/recovery'))return Response.json({outstanding_count:options.legacy?1:0,switch_plan_id:options.legacy?'legacy-a':null,next:{mode:'calendar',action:'none'},plans:options.legacy?[{plan_id:'legacy-a',program_id:program,program_week:1,week_start:'2026-11-23',outstanding:true,completed_workouts:0,remaining_workouts:3,sessions:[]}]:[]});
   if(url.endsWith('/training/next'))return Response.json({mode:'calendar',action:'none'});
   if(url.includes('/plan/scheduling-context'))return Response.json({week_start:url.includes('week_offset=1')?'2026-11-02':'2026-10-26',plan:options.legacy&&(Boolean(options.nextWeekOnly)===url.includes('week_offset=1'))?{plan_id:'legacy-a',program_template_id:program,sessions:[]}:null});
   if(url.endsWith('/training/enroll/preview')){previews.push(JSON.parse(String(init.body)));return Response.json({digest:'source-review',program_id:program,session_count:5,total_working_sets:70,first_session:first,legacy_plan_id:options.legacy?'legacy-a':null,available:!options.blocked,blockers:options.blocked?[{code:'legacy_started',message:'This saved plan already has activity.'}]:[]});}
@@ -38,7 +39,7 @@ test('Switch preview binds current reservation and explains retained original gr
  fireEvent.click(await screen.findByRole('button',{name:'Preview Switch to Flexible'}));
  await screen.findByRole('heading',{name:'Review original source workouts'});
  expect(state.previews[0]).toMatchObject({switch_plan_id:'legacy-a'});
- expect(screen.getByText(/redistributed.*superseded history/i)).toBeInTheDocument();
+ expect(screen.getByText(/earlier saved plan and all history will be retained/i)).toBeInTheDocument();
 });
 test('a sole next-week reservation is identified and explicitly bound to Switch',async()=>{
  const state=server({legacy:true,nextWeekOnly:true});render(<TrainingSetupPage/>);
@@ -78,4 +79,28 @@ test('an account change revokes the reviewed enrollment before any write',async(
  localStorage.setItem('hypertrophy_token',token('other-enrollment-account'));
  fireEvent.click(screen.getByRole('button',{name:'Confirm Flexible enrollment'}));
  expect(state.enrollments).toHaveLength(0);
+});
+
+test('historical discovery failure never falls back to a fresh enrollment',async()=>{
+ const state=server();const original=globalThis.fetch;
+ vi.stubGlobal('fetch',vi.fn(async(input,init)=>String(input).endsWith('/training/recovery')?Response.json({}, {status:503}):original(input,init)));
+ render(<TrainingSetupPage/>);
+ await screen.findByRole('button',{name:'Retry training setup'});
+ expect(screen.queryByRole('button',{name:'Preview Flexible'})).not.toBeInTheDocument();
+ expect(state.enrollments).toHaveLength(0);
+});
+
+test('all outstanding historical plans are shown without choosing one silently',async()=>{
+ const state=server();const original=globalThis.fetch;
+ vi.stubGlobal('fetch',vi.fn(async(input,init)=>String(input).endsWith('/training/recovery')?Response.json({
+   outstanding_count:2,switch_plan_id:null,next:{mode:'calendar',action:'none'},plans:[1,2].map(n=>({
+     plan_id:`saved-${n}`,program_id:program,program_week:n,week_start:`2026-11-${n===1?'16':'23'}`,
+     outstanding:true,completed_workouts:0,remaining_workouts:3,sessions:[]
+   }))
+ }):original(input,init)));
+ render(<TrainingSetupPage/>);
+ expect(await screen.findByRole('button',{name:'Preview Switch to Flexible'})).toBeDisabled();
+ expect(screen.getByText(/several unfinished plans/)).toBeInTheDocument();
+ expect(screen.getByText('saved-1')).toBeInTheDocument();expect(screen.getByText('saved-2')).toBeInTheDocument();
+ expect(state.previews).toHaveLength(0);expect(state.enrollments).toHaveLength(0);
 });

@@ -65,3 +65,11 @@ records the environment, datasets, samples, targets and measured limits.
 retains physical-device, inherited-test, scanner and production boundaries.
 Issue #103 and release acceptance remain partial; implementation does not
 include merge, deployment, production migration or live-data changes.
+
+## December 16 return-to-training recovery
+
+The owner authorized the bounded [return-to-training package](../plans/return-to-training-recovery.md)
+under M2B/M0-HIST/M6 and #103/#105 after the missed-week gym failure. Historical
+discovery and existing guarded conversion address immediate usability. The plan
+records subsequent priorities as pending direction, with no new milestone or
+release acceptance. PR #138 remains a separate unmerged dependency.

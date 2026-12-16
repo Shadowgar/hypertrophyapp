@@ -202,3 +202,15 @@ No claim of scientifically established recovery safety is authorized.
 Isolated PostgreSQL upgrade/backward compatibility and races, local desktop/mobile
 Playwright, security review and normal required CI at the final review head remain
 necessary. Actual physical-iPhone/gym acceptance is owner work under #103/#105.
+
+## Historical discovery amendment, 2026-12-16
+
+The owner authorized [return-to-training recovery](../plans/return-to-training-recovery.md).
+Setup discovers account-owned plans across all historical dates using the same
+outstanding-work predicate as enrollment. The read projection distinguishes saved
+prescriptions from effective working-set coverage. Explicit actual performance
+dates may be shown; a scheduled date or receipt timestamp is not presented as an
+actual training date. No discovery read writes snapshots or advances a cursor.
+Existing v1 conversion limits, source fidelity, consent/evidence guards and
+User-locked preview revalidation remain unchanged. A confirmed fresh sequence
+starts at Week 1, retaining earlier history; it is not inferred continuation.
