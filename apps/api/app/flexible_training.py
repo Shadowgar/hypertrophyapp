@@ -179,7 +179,29 @@ def _legacy_pending(db, user):
         if sessions and all(occurrence_coverage(session, [r for r in rows if r.workout_occurrence_id == session['workout_occurrence_id']])['complete'] for session in sessions):
             continue
         pending.append(plan)
-    return pending
+    return sorted(pending, key=lambda plan: (plan.week_start, plan.id))
+
+
+def _restart_pair(plans):
+    """Only the two adjacent opening weeks of one Authored phase can restart together."""
+    if len(plans) != 2 or (plans[1].week_start - plans[0].week_start).days != 7:
+        return None
+    program = plans[0].payload.get('program_template_id')
+    if program not in ('pure_bodybuilding_phase_1_full_body', 'pure_bodybuilding_phase_2_full_body'):
+        return None
+    for index, plan in enumerate(plans, 1):
+        ordinal = (plan.payload.get('mesocycle') or {}).get('authored_week_index')
+        if type(ordinal) is not int or ordinal != index or plan.payload.get('program_template_id') != program:
+            return None
+    return [plan.id for plan in plans]
+
+
+def _enrollment_input(payload):
+    # Keep pre-restart preview digests and retained command receipts replayable.
+    data = payload.model_dump(mode='json')
+    if data.get('restart_plan_ids') is None:
+        data.pop('restart_plan_ids', None)
+    return data
 
 
 def recovery_context(db, user):
@@ -188,7 +210,9 @@ def recovery_context(db, user):
     Calendar windows are presentation only. Effective coverage describes work;
     retained evidence (including undone work) still prevents conversion.
     """
-    pending_ids = {plan.id for plan in _legacy_pending(db, user)}
+    pending = _legacy_pending(db, user)
+    pending_ids = {plan.id for plan in pending}
+    pair = _restart_pair(pending)
     snapshots = {row.id: row for row in db.query(WorkoutOccurrence).filter_by(user_id=user.id).all()}
     rows = _rows(db, user.id)
     plans = []
@@ -215,6 +239,7 @@ def recovery_context(db, user):
             'remaining_workouts': len(sessions) - completed if known else None})
     return {'plans': plans, 'outstanding_count': len(pending_ids),
         'switch_plan_id': next(iter(pending_ids)) if len(pending_ids) == 1 else None,
+        **({'restart_plan_ids': pair} if pair else {}),
         'next': next_training(db, user),
         'decision_owner': 'app.flexible_training._legacy_pending'}
 
@@ -236,19 +261,24 @@ def enrollment_preview(db, user, payload):
         blockers.append({'code': 'current_sequence_exists', 'message': 'A current Flexible program already exists'})
     pending = _legacy_pending(db, user)
     legacy = pending[0] if len(pending) == 1 else None
+    restart = payload.restart_plan_ids
     if pending:
-        if len(pending) != 1 or payload.switch_plan_id != legacy.id:
-            blockers.append({'code': 'legacy_reservation_conflict', 'message': 'Review one entirely unstarted plan with Switch to Flexible; multiple outstanding reservations require reconciliation'})
+        if restart is not None:
+            valid = payload.switch_plan_id is None and restart == _restart_pair(pending)
         else:
-            ids = [s['workout_occurrence_id'] for s in identified_sessions(legacy)]
+            valid = legacy is not None and payload.switch_plan_id == legacy.id
+        if not valid:
+            blockers.append({'code': 'legacy_reservation_conflict', 'message': 'Review the current saved weeks before switching.'})
+        for expected_week, plan in enumerate(pending if valid else [], 1):
+            ids = [s['workout_occurrence_id'] for s in identified_sessions(plan)]
             activity = any(db.query(model).filter(model.user_id == user.id, model.workout_occurrence_id.in_(ids)).first()
                 for model in (WorkoutSetLog, WorkoutLogCommand, WorkoutSessionState, AuthoredInitialCalibration))
-            snapshots = db.query(WorkoutOccurrence).filter_by(user_id=user.id, plan_id=legacy.id).first()
-            old = legacy.payload
+            snapshots = db.query(WorkoutOccurrence).filter_by(user_id=user.id, plan_id=plan.id).first()
+            old = plan.payload
             ordinal = (old.get('mesocycle') or {}).get('authored_week_index')
-            if old.get('program_template_id') != source['program_id'] or ordinal != 1:
+            if old.get('program_template_id') != source['program_id'] or ordinal != expected_week:
                 blockers.append({'code': 'legacy_source_mapping_required', 'message': 'V1 conversion requires the first native source block; later blocks need an audited completed-source mapping'})
-            native_slots = {e['source_lineage']['source_slot_id']: e for i in source['items'] if i['source_week'] == 1 for e in i['session']['exercises']}
+            native_slots = {e['source_lineage']['source_slot_id']: e for i in source['items'] if i['source_week'] == expected_week for e in i['session']['exercises']}
             old_slots = [e for s in old.get('sessions', []) for e in s.get('exercises', [])]
             keys = [(e.get('source_lineage') or {}).get('source_slot_id') for e in old_slots]
             source_fields = ('id', 'primary_exercise_id', 'rep_range', 'load_semantics',
@@ -260,9 +290,9 @@ def enrollment_preview(db, user, payload):
                 blockers.append({'code': 'legacy_source_mismatch', 'message': 'Saved source identities or prescriptions differ from the admitted native source'})
             if snapshots or activity:
                 blockers.append({'code': 'legacy_started', 'message': 'Consent snapshots or recorded activity prevent conversion'})
-    elif payload.switch_plan_id:
+    elif payload.switch_plan_id or restart:
         blockers.append({'code': 'legacy_reservation_changed', 'message': 'The reviewed unstarted reservation is no longer available'})
-    binding = {'input': payload.model_dump(mode='json'), 'source': source['source_digest'], 'profile': _profile(user),
+    binding = {'input': _enrollment_input(payload), 'source': source['source_digest'], 'profile': _profile(user),
         'legacy': [(p.id, p.placement_revision, p.payload) for p in pending], 'blockers': blockers}
     return {'digest': digest(binding), 'program_id': source['program_id'], 'session_count': len(source['items']),
         'total_working_sets': sum(e['sets'] for i in source['items'] for e in i['session']['exercises']),
@@ -291,7 +321,7 @@ def enroll(db, user, payload):
         raise HTTPException(422, 'Reserved lifecycle command namespace')
     lock_user(db, user.id)
     db.refresh(user)
-    request_digest = digest({'operation': 'enroll', 'payload': payload.model_dump(mode='json')})
+    request_digest = digest({'operation': 'enroll', 'payload': _enrollment_input(payload)})
     replay = _replay(db, user.id, payload.command_id, request_digest)
     if replay is not None:
         return replay
@@ -304,7 +334,8 @@ def enroll(db, user, payload):
         source_digest=source['source_digest'], source_catalog={k: deepcopy(v) for k, v in source.items() if k != 'items'},
         timezone=payload.timezone, expected_sessions_per_week=payload.expected_sessions_per_week,
         revision=1, cursor=0, state='active', consent={'confirmed': True, 'preview_digest': preview['digest'],
-            'switch_plan_id': payload.switch_plan_id, 'timestamp': datetime.now(UTC).isoformat()})
+            'switch_plan_id': payload.switch_plan_id, 'restart_plan_ids': payload.restart_plan_ids,
+            'timestamp': datetime.now(UTC).isoformat()})
     db.add(sequence)
     db.flush()
     manifest = []
@@ -323,8 +354,8 @@ def enroll(db, user, payload):
             plan_id=None, week_start=None, session_slot=item['position'], workout_id=session['session_id'],
             program_id=source['program_id'], payload=session, prescription_digest=digest(_dose(session)), execution_state='planned'))
     sequence.source_catalog = {**sequence.source_catalog, 'manifest': manifest}
-    if payload.switch_plan_id:
-        plan = db.query(WorkoutPlan).filter_by(id=payload.switch_plan_id, user_id=user.id).one()
+    for plan_id in payload.restart_plan_ids or ([payload.switch_plan_id] if payload.switch_plan_id else []):
+        plan = db.query(WorkoutPlan).filter_by(id=plan_id, user_id=user.id).one()
         old = deepcopy(plan.payload)
         old['flexible_supersession'] = {'sequence_id': sequence.id, 'command_id': payload.command_id,
             'original_schedule': deepcopy(old.get('schedule')), 'prescription_retained': True}

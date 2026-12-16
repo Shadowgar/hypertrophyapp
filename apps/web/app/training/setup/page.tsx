@@ -54,7 +54,7 @@ export default function TrainingSetupPage() {
     const fallback=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
     void Promise.all([api.getProfile(),api.getTrainingRecovery()]).then(([profile,saved])=>{
       if(!current())return;
-      const prior=saved.plans.find(plan=>plan.plan_id===saved.switch_plan_id);
+      const prior=saved.plans.find(plan=>plan.plan_id===(saved.restart_plan_ids?.[0]??saved.switch_plan_id));
       const boundProgram=prior?.program_id??profile.selected_program_id;
       setProgram(authoredPrograms.includes(boundProgram??'')?boundProgram!:'');
       setTimezone(profile.scheduling_timezone||fallback);
@@ -71,13 +71,14 @@ export default function TrainingSetupPage() {
 
   function permitted(){return Boolean(token)&&getToken()===token&&!trainingRecoveryBlocked(token??null);}
   function invalidate(){setPreview(null);setPreviewInput(null);setConfirmed(false);}
+  const restartIds=!enrolled?recovery?.restart_plan_ids:undefined;
   async function review(){
     if(inFlight.current||!permitted()||pending||!loaded)return;
     if(!authoredPrograms.includes(program)){setNotice('Select an explicit Authored phase before previewing.');return;}
     if(expectation!==''&&(!Number.isInteger(Number(expectation))||Number(expectation)<1||Number(expectation)>7)){setNotice('Expected frequency must be a whole number from 1 to 7, or left blank.');return;}
     try {new Intl.DateTimeFormat('en-US',{timeZone:timezone}).format();} catch {setNotice('Enter a valid IANA timezone.');return;}
-    if(hasLegacyPlan&&!legacyPlan){setNotice('Several saved plans need review. See the unfinished workouts below; no work was changed.');return;}
-    const input:TrainingEnrollmentInput={program_id:program,timezone,expected_sessions_per_week:expectation===''?null:Number(expectation),switch_plan_id:legacyPlan};
+    if(hasLegacyPlan&&!legacyPlan&&!restartIds){setNotice('Several saved plans need review. See the unfinished workouts below; no work was changed.');return;}
+    const input:TrainingEnrollmentInput={program_id:program,timezone,expected_sessions_per_week:expectation===''?null:Number(expectation),switch_plan_id:legacyPlan,...(restartIds?{restart_plan_ids:restartIds}:{})};
     const generation=epoch.current;inFlight.current=true;setBusy(true);invalidate();setNotice('');
     try{const value=await api.previewTrainingEnrollment(input);if(generation!==epoch.current||getToken()!==token)return;setPreview(value);setPreviewInput(input);}
     catch(error){if(generation===epoch.current&&getToken()===token)setNotice(error instanceof Error?error.message:'The preview could not be checked. No enrollment was created.');}
@@ -99,8 +100,13 @@ export default function TrainingSetupPage() {
   if(!token)return <section className="ux-card space-y-3"><h1>Flexible training</h1><p>Sign in to review your own saved training.</p><Link href="/login?next=%2Ftraining%2Fsetup">Sign in</Link></section>;
   return <div className="mx-auto max-w-3xl space-y-5">
     <h1>{enrolled?'Your current training':hasLegacyPlan?'Welcome back':recovery?.plans.length||recovery?.next.sequence_id?'Start a fresh training sequence':'Set up Flexible training'}</h1>
-    <p className="ux-muted">Follow original source workouts at your pace. Dates are optional; expected frequency never compresses their exercises, sets or instructions.</p>
-    {recovery?.plans.length && !enrolled?<section className="ux-card space-y-4" aria-label="Earlier workout plans">
+    {restartIds?preview?null:<section className="ux-card space-y-3">
+      <h2>{getProgramDisplayName({id:program})}</h2>
+      <p>You have two saved weeks. Start from Week 1 in Flexible training without choosing dates.</p>
+      <p>We’ll check both weeks for activity first. Nothing changes until you confirm.</p>
+      <button className="ux-button ux-button-primary w-full min-h-[48px]" disabled={busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void review()}>{busy?'Checking both weeks…':'Start fresh from Week 1'}</button>
+    </section>:<p className="ux-muted">Follow original source workouts at your pace. Dates are optional; expected frequency never compresses their exercises, sets or instructions.</p>}
+    {recovery?.plans.length && !enrolled && !restartIds?<section className="ux-card space-y-4" aria-label="Earlier workout plans">
       <h2>Your earlier workout plans</h2>
       <p>A saved plan is not completed training. Missed weeks never skip workouts.</p>
       {recovery.plans.map(plan=><article key={plan.plan_id} className="space-y-2">
@@ -119,7 +125,7 @@ export default function TrainingSetupPage() {
     {trainingRecoveryBlocked(token)?<p role="alert">Resolve your pending set or undo in Today before changing training.</p>:null}
     {pending?<button className="ux-button ux-button-primary" disabled={busy||trainingRecoveryBlocked(token)} onClick={()=>void enroll(pending)}>Retry original enrollment</button>:null}
     {!loaded?<button className="ux-button ux-button-secondary" onClick={()=>setReload(value=>value+1)}>Retry training setup</button>:enrolled?<section className="ux-card"><p>You already have a current Flexible program. Continue it in Today.</p><Link className="ux-button ux-button-primary" href="/today">{recovery?.next.action==='start'?'START WORKOUT':recovery?.next.action==='resume'?'RESUME WORKOUT':'Open Today'}</Link></section>:<>
-      {hasLegacyPlan&&(!legacyPlan||!authoredPrograms.includes(recovery?.plans.find(plan=>plan.plan_id===legacyPlan)?.program_id??''))?
+      {restartIds?null:hasLegacyPlan&&(!legacyPlan||!authoredPrograms.includes(recovery?.plans.find(plan=>plan.plan_id===legacyPlan)?.program_id??''))?
         <p>These saved workouts cannot switch to Flexible training. Your existing schedule and history are preserved.</p>:
       <form className="ux-card space-y-4" onSubmit={event=>{event.preventDefault();void review();}}>
         <label className="block">Authored program<select className="ux-input w-full min-h-[44px]" required value={program} disabled={busy||Boolean(pending)} onChange={event=>{setProgram(event.target.value);invalidate();}}><option value="">Choose an explicit phase</option>{authoredPrograms.map(id=><option key={id} value={id}>{getProgramDisplayName({id})}</option>)}</select></label>
@@ -131,13 +137,17 @@ export default function TrainingSetupPage() {
         <button className="ux-button ux-button-primary w-full" disabled={busy||Boolean(pending)||trainingRecoveryBlocked(token)||Boolean(recovery&&recovery.outstanding_count>1)} type="submit">{busy?'Checking preview…':hasLegacyPlan?'Preview Switch to Flexible':'Preview Flexible'}</button>
       </form>}
       {preview?<section className="ux-card space-y-4" aria-label="Flexible enrollment preview">
-        <h2>Review original source workouts</h2>
+        <h2>{restartIds?'Review your restart':'Review original source workouts'}</h2>
+        {restartIds?<><p>{getProgramDisplayName({id:program})} · {timezone} · Flexible training</p>
+          <ul>{recovery?.plans.filter(plan=>restartIds.includes(plan.plan_id)).map(plan=><li key={plan.plan_id}>Week {plan.program_week} · {formatCalendarDate(plan.week_start)} · {plan.completed_workouts??'Unverified'} completed workouts</li>)}</ul>
+          {preview.available?<p>Both calendar weeks will be archived. All history stays saved. Your first workout opens in Today, ready for you to start.</p>:<Link href="/history">View training history</Link>}
+        </>:null}
         {preview.source_notice?<details><summary>Program guidance limits</summary><p>{preview.source_notice}</p></details>:null}
-        <p>{preview.session_count} original source workouts · {preview.total_working_sets} working sets. Each source block may span more than seven days.</p>
+        {!restartIds?<p>{preview.session_count} original source workouts · {preview.total_working_sets} working sets. Each source block may span more than seven days.</p>:null}
         {preview.available&&preview.legacy_plan_id?<p>Your earlier saved plan and all history will be retained. Its calendar dates will stop being active. Workouts will use the program’s original grouping, so a workout may contain different exercises than your old calendar grouping. No unfinished work is marked complete. You start at Program Week 1 and continue at your own pace.</p>:null}
-        {preview.available&&preview.first_session?<><h3>First: {preview.first_session.title ?? preview.first_session.name ?? 'Original source workout'}</h3><WorkoutWorkload exercises={preview.first_session.exercises} mode="flexible" /><ul>{preview.first_session.exercises.map((exercise,index)=><li key={`${exercise.id}-${index}`}>{exercise.name} · {exercise.sets} working sets</li>)}</ul></>:null}
+        {preview.available&&preview.first_session?<><h3>First: {preview.first_session.title ?? preview.first_session.name ?? 'Original source workout'}</h3><details open={!restartIds}><summary>Workout details</summary><WorkoutWorkload exercises={preview.first_session.exercises} mode="flexible" /><ul>{preview.first_session.exercises.map((exercise,index)=><li key={`${exercise.id}-${index}`}>{exercise.name} · {exercise.sets} working sets</li>)}</ul></details></>:null}
         {preview.blockers?.map(blocker=><div key={blocker.code}><p role="alert">{recoveryExplanation(blocker.code)}</p><details><summary>Diagnostic details</summary><p>{blocker.message??blocker.code}</p></details></div>)}
-        {preview.available?<><label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy||Boolean(pending)} onChange={event=>setConfirmed(event.target.checked)} />I confirm this program, timezone and original source grouping. Existing history is preserved.</label><button className="ux-button ux-button-primary" disabled={!confirmed||busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void enroll()}>Confirm Flexible enrollment</button><p className="ux-muted">Enrollment does not start performance. Start the next workout explicitly in Today.</p></>:null}
+        {preview.available?<><label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy||Boolean(pending)} onChange={event=>setConfirmed(event.target.checked)} />{restartIds?'I agree to archive both weeks and restart this program from Week 1 with its original workouts.':'I confirm this program, timezone and original source grouping. Existing history is preserved.'}</label><button className="ux-button ux-button-primary" disabled={!confirmed||busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void enroll()}>{restartIds?'Confirm restart and open Today':'Confirm Flexible enrollment'}</button><p className="ux-muted">Enrollment does not start performance. Start the next workout explicitly in Today.</p></>:null}
       </section>:null}
     </>}
     <Link className="ux-button ux-button-secondary" href="/">Back to Home</Link>

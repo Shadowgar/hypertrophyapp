@@ -1156,13 +1156,13 @@ export type TrainingNext = {
 };
 export type TrainingCommand = {command_id: string; expected_revision: number; occurrence_id: string | null;
   expected_digest: string; expected_local_day: string; confirmed: true; reason?: string};
-export type TrainingEnrollmentInput = {program_id: string; timezone: string; expected_sessions_per_week: number | null; switch_plan_id?: string | null};
+export type TrainingEnrollmentInput = {program_id: string; timezone: string; expected_sessions_per_week: number | null; switch_plan_id?: string | null; restart_plan_ids?: string[]};
 export type TrainingEnrollmentPreview = {digest: string; program_id: string; session_count: number; total_working_sets: number;
   first_session: Omit<WorkoutSession, "title"> & {title?: string; name?: string}; legacy_plan_id?: string | null; available: boolean;
   blockers?: Array<{code: string; message?: string}>; source_notice?: string};
 
 export type TrainingRecovery = {
-  outstanding_count: number; switch_plan_id: string | null; next: TrainingNext;
+  outstanding_count: number; restart_plan_ids?: string[]; switch_plan_id: string | null; next: TrainingNext;
   plans: Array<{plan_id: string; week_start: string; program_id: string | null; program_week: number | null;
     outstanding: boolean; completed_workouts: number | null; remaining_workouts: number | null; last_training_date?: string | null;
     sessions: Array<{name: string; scheduled_date: string | null;

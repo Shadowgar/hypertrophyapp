@@ -66,3 +66,10 @@ remain the sole source admission, conversion, consent and replay authorities.
 `resolve_source_successor` retains its guards and returns a typed recovery outcome.
 Week links to historical review; Flexible Home/Today/Week use the existing current
 sequence. [Bounded authorization and limitations](../plans/return-to-training-recovery.md).
+
+For the owner-approved [two-week restart](../plans/return-to-training-recovery.md#follow-up-for-two-unused-opening-weeks),
+`_restart_pair` identifies two ordered adjacent opening weeks for review.
+`enrollment_preview` checks the full outstanding ID list, each corresponding
+native source week and retained evidence. `enroll` rechecks under the user lock,
+records both IDs in consent and retains both original schedules under one
+command and sequence. Existing single-week receipt digests remain replayable.

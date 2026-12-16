@@ -217,3 +217,62 @@ def test_existing_sequence_routes_by_new_york_day_without_new_enrollment(scenari
     assert recovery(client, headers)['next']['action'] == 'resume'
     _, preview = switch_preview(client, headers, None)
     assert not preview['available']
+
+
+@pytest.mark.parametrize('second_week_consent', [False, True])
+def test_restart_two_unused_weeks(scenario, monkeypatch, second_week_consent):
+    uid, headers, client = scenario
+    fixed_clock(monkeypatch, datetime(2026, 10, 26, 16, tzinfo=UTC))
+    for monday in (date(2026, 10, 26), date(2026, 11, 2)):
+        request = request_dates(monday)
+        preview = client.post('/plan/selected-dates/preview', headers=headers, json=request)
+        assert preview.status_code == 200, preview.text
+        saved = client.post('/plan/generate-week', headers=headers, json={
+            **request, 'expected_preview_digest': preview.json()['schedule']['preview_digest']})
+        assert saved.status_code == 200, saved.text
+    fixed_clock(monkeypatch, datetime(2026, 12, 16, 16, tzinfo=UTC))
+    clock(monkeypatch, datetime(2026, 12, 16, 16, tzinfo=UTC))
+    ids = recovery(client, headers)['restart_plan_ids']
+    with SessionLocal() as db:
+        originals = [deepcopy(db.get(WorkoutPlan, key).payload) for key in ids]
+    request = dict(program_id=PROGRAM, timezone='America/New_York', restart_plan_ids=ids)
+    for invalid in (ids[::-1], [ids[0], ids[0]], [ids[0], str(uuid4())]):
+        assert not client.post('/training/enroll/preview', headers=headers,
+            json={**request, 'restart_plan_ids': invalid}).json()['available']
+    preview = client.post('/training/enroll/preview', headers=headers, json=request).json()
+    assert preview['available'], preview['blockers']
+    command = {**request, 'preview_digest': preview['digest'], 'command_id': str(uuid4()), 'confirmed': True}
+    assert client.post('/training/enroll', headers=headers, json={**command, 'confirmed': False}).status_code == 409
+    if second_week_consent:
+        with SessionLocal() as db:
+            occurrence, _ = resolve_occurrence(db, uid, saved.json()['sessions'][0]['workout_occurrence_id'],
+                [db.get(WorkoutPlan, ids[1])])
+            db.add(occurrence)
+            db.commit()
+        assert client.post('/training/enroll', headers=headers, json=command).status_code == 409
+        with SessionLocal() as db:
+            assert [db.get(WorkoutPlan, key).payload for key in ids] == originals
+        return
+    enrolled = client.post('/training/enroll', headers=headers, json=command)
+    assert enrolled.status_code == 200, enrolled.text
+    state = enrolled.json()
+    assert client.post('/training/enroll', headers=headers, json=command).json() == state
+    assert recovery(client, headers)['outstanding_count'] == 0
+    with SessionLocal() as db:
+        for key, original in zip(ids, originals):
+            retained = deepcopy(db.get(WorkoutPlan, key).payload)
+            link = retained.pop('flexible_supersession')
+            assert link['sequence_id'] == state['sequence_id']
+            retained['schedule'] = link['original_schedule']
+            assert retained == original
+    started, _ = operation(client, headers, state, 'start')
+    assert started.status_code == 200, started.text
+    session = started.json()['session']
+    exercise = session['exercises'][0]
+    body = {'command_id': str(uuid4()), 'exercise_id': exercise['id'],
+        'exercise_occurrence_id': exercise['exercise_occurrence_id'], 'set_index': 1,
+        'reps': 8, 'weight': 20, 'set_kind': 'work',
+        'execution_context_id': started.json()['execution_context']['id']}
+    logged = client.post(f"/workout/{state['occurrence_id']}/log-set", headers=headers, json=body)
+    assert logged.status_code == 200, logged.text
+    assert next_state(client, headers)['coverage']['completed'] == 1
