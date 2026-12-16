@@ -68,3 +68,18 @@ fitness programming; strength and cardiovascular development; adaptive progressi
 and recovery; first-party Apple Health integration. These remain within the
 existing personal-capability crosswalk and M0–M6 roadmap, with no implementation
 in this recovery package.
+
+## Follow-up for two unused opening weeks
+
+The first release left a dead end when the same program had Week 1 saved for
+October 26 and Week 2 for November 2. The owner authorized an explicit fresh
+start for this case. Supersede both dates only after checking both weeks and
+receiving confirmation. Create a new Flexible sequence at position zero and
+open Today. Starting performance is still a separate explicit action.
+
+The narrow exception covers exactly two outstanding adjacent calendar weeks,
+in order, from one Authored phase. No set, calibration, consent snapshot or
+other protected activity may exist in either. Reuse the per-week source check,
+locked digest and enrollment receipt. Retain each original prescription and
+schedule. Other ambiguous groups remain blocked. A single-plan command cannot
+choose one week from the pair.

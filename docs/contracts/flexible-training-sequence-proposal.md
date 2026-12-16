@@ -214,3 +214,11 @@ actual training date. No discovery read writes snapshots or advances a cursor.
 Existing v1 conversion limits, source fidelity, consent/evidence guards and
 User-locked preview revalidation remain unchanged. A confirmed fresh sequence
 starts at Week 1, retaining earlier history; it is not inferred continuation.
+
+## Owner-authorized two-week restart amendment
+
+For the [two-week recovery case](../plans/return-to-training-recovery.md#follow-up-for-two-unused-opening-weeks),
+a fresh Week 1 sequence may supersede two unused adjacent opening weeks of the
+same Authored phase together. Review names both weeks, shows the timezone and
+first workout, and requires explicit consent. The switch of one plan retains
+its existing limits. No earlier work is combined or credited as completed.

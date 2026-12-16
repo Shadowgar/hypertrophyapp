@@ -20,6 +20,7 @@ class EnrollmentPreview(BaseModel):
     timezone: str = Field(min_length=1, max_length=64)
     expected_sessions_per_week: int | None = Field(default=None, ge=1, le=7, strict=True)
     switch_plan_id: str | None = None
+    restart_plan_ids: list[str] | None = Field(default=None, min_length=2, max_length=2)
 
 
 class Enrollment(EnrollmentPreview):

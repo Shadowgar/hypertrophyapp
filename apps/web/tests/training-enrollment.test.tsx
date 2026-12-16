@@ -104,3 +104,22 @@ test('all outstanding historical plans are shown without choosing one silently',
  expect(screen.getByText('saved-1')).toBeInTheDocument();expect(screen.getByText('saved-2')).toBeInTheDocument();
  expect(state.previews).toHaveLength(0);expect(state.enrollments).toHaveLength(0);
 });
+test('verified pair requires explicit restart consent before opening Today',async()=>{
+ const state=server();const original=globalThis.fetch;
+ vi.stubGlobal('fetch',vi.fn(async(input,init)=>String(input).endsWith('/training/recovery')?Response.json({
+   restart_plan_ids:['saved-1','saved-2'],outstanding_count:2,switch_plan_id:null,next:{mode:'calendar',action:'none'},plans:[1,2].map(n=>({
+     plan_id:`saved-${n}`,program_id:program,program_week:n,week_start:`2026-11-${n===1?'16':'23'}`,
+     outstanding:true,completed_workouts:0,remaining_workouts:3,sessions:[]
+   }))
+ }):original(input,init)));
+ render(<TrainingSetupPage/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Start fresh from Week 1'}));
+ const confirm=await screen.findByRole('button',{name:'Confirm restart and open Today'});
+ expect(confirm).toBeDisabled();
+ expect(state.enrollments).toHaveLength(0);
+ expect(state.previews[0]).toMatchObject({restart_plan_ids:['saved-1','saved-2'],program_id:program});
+ fireEvent.click(screen.getByRole('checkbox'));
+ fireEvent.click(confirm);
+ await waitFor(()=>expect(push).toHaveBeenCalledWith('/today'));
+ expect(state.enrollments[0]).toMatchObject({confirmed:true,restart_plan_ids:['saved-1','saved-2']});
+});
