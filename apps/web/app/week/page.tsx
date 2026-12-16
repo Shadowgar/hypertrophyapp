@@ -603,7 +603,7 @@ export default function WeekPage() {
     return () => { mounted = false; mountedRef.current = false; ++requests.current; window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
 
-  if (profileState === "ready" && profile?.schedule_mode === "flexible" && profileToken.current === getToken()) {
+  if (profileState === "ready" && profile?.schedule_mode === "flexible") {
     return <section className="ux-card space-y-4"><h1>Your Flexible training</h1>
       <p>Your original workouts continue at your pace. Missing a calendar week does not skip work.</p>
       <a className="ux-button ux-button-primary min-h-[48px]" href="/today">Open current workout</a>
@@ -675,7 +675,7 @@ export default function WeekPage() {
           mode={workloadMode(visiblePlan.program_template_id, Boolean(visiblePlan.customized))} />
         {!preview ? <p className="ui-meta">{progressLabel(progress[session.workout_occurrence_id ?? ""], progressState)}</p> : null}
         {preview ? <p className="ui-meta">Preview · not activated</p> : session.date === context?.local_today ? <a className="ux-button ux-button-secondary px-4" href="/today">Open scheduled workout</a> : <p className="ui-meta">{session.date < (context?.local_today ?? "") ? "Past scheduled date · see History for performed sets" : "Scheduled · prescriptions below"}</p>}
-      </article>) : <p className="ui-body-sm">{context ? "No active workouts for this week. Select dates and preview your plan." : contextState === "error" ? "Scheduled workouts are unavailable until the week loads." : "Loading scheduled workouts…"}</p>}
+      </article>) : <p className="ui-body-sm">{needsRecovery ? "Your saved training is unchanged." : context ? "No active workouts for this week. Select dates and preview your plan." : contextState === "error" ? "Scheduled workouts are unavailable until the week loads." : "Loading scheduled workouts…"}</p>}
       {plan ? <a className="ux-button ux-button-secondary px-4" href="/history">Review completed sets in History</a> : null}
       {progressState === "error" && plan ? <Button variant="secondary" onClick={() => setProgressReload(value => value + 1)}>Retry saved progress</Button> : null}
     </section>

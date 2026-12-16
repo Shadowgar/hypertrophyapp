@@ -44,6 +44,8 @@ contract and qualification, not a bypass of the existing safeguards.
 
 ## Verification and delivery
 
+[Focused checks, preservation checks and browser screenshots](../evidence/return-to-training-2026-12-16/README.md) document the synthetic qualification.
+
 Use isolated synthetic accounts and explicit disposable SQLite/PostgreSQL targets.
 Qualify the exact owner dates, old unused discovery, completed/partial/evidence
 cases, ambiguous sources/modes, replay/staleness/account isolation, local-day

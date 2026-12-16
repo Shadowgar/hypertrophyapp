@@ -1,0 +1,12 @@
+{
+  "environment": "Chromium emulation, real loopback Next/API, disposable PostgreSQL16, December 16 application clock",
+  "cases": [],
+  "pageErrors": [],
+  "consoleErrors": [
+    {
+      "case": "mobile",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)"
+    }
+  ],
+  "passed": true
+}

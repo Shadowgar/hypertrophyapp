@@ -31,7 +31,7 @@ client=TestClient(app)
 for name in ('before','mobile','large-iphone','desktop'):
     uid=str(uuid4())
     with SessionLocal() as db:
-        db.add(User(id=uid,email=f'recovery-{uid}@example.invalid',password_hash='unused',name='Synthetic recovery',
+        db.add(User(id=uid,email=f'recovery-{uid}@example.com',password_hash='unused',name='Synthetic recovery',
             age=34,weight=80,gender='prefer_not_to_say',nutrition_phase='maintenance',weak_areas=[],
             selected_program_id=program,program_selection_mode='manual',split_preference='full_body',
             equipment_profile=sorted({tag for week in load_program_template(program)['authored_weeks'] for session in week['sessions'] for ex in session['exercises'] for tag in ex.get('equipment_tags',[])}),

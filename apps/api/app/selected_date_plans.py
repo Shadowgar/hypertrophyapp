@@ -189,17 +189,18 @@ def authored_source_slots(payload: dict) -> list[tuple[str, ...]]:
         for session in payload.get('sessions') or [] for exercise in session.get('exercises') or [])
 
 
+def recovery_conflict(diagnostic, message='Review your saved training to choose how to continue. Missed weeks never complete workouts.'):
+    return HTTPException(409, {'code': 'training_recovery_required',
+        'message': message,
+        'diagnostic': diagnostic, 'recovery_path': '/training/setup'})
+
+
 def resolve_source_successor(plans: list[WorkoutPlan], week: SelectedWeek, selected_id: str | None):
     """Reserve the next authored ordinal from saved source identity, without writes.
 
     A future reservation requires a current saved program. Gaps, multiple
     programs, unknown source ordinals and sequence exhaustion require review.
     """
-    def recovery_conflict(diagnostic):
-        return HTTPException(409, {'code': 'training_recovery_required',
-            'message': 'Review your saved training to choose how to continue. Missed weeks never complete workouts.',
-            'diagnostic': diagnostic, 'recovery_path': '/training/setup'})
-
     from .program_loader import load_program_template
     if any(p.week_start > week.week_start
         and not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded') for p in plans):
@@ -222,7 +223,8 @@ def resolve_source_successor(plans: list[WorkoutPlan], week: SelectedWeek, selec
         and not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded')]
     if not previous:
         if earlier:
-            raise recovery_conflict('Authored progression has a calendar gap; reconciliation required')
+            raise recovery_conflict('Authored progression has a calendar gap; reconciliation required',
+                'Welcome back. We found an earlier workout plan. Review it to choose how to continue.')
         return None, None
     predecessor = previous[0]
     ordinal = (predecessor.payload.get('mesocycle') or {}).get('authored_week_index')
@@ -344,7 +346,7 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
             source_weeks = load_program_template(selected_id).get('authored_weeks') or []
             if (type(saved_ordinal) is not int or saved_ordinal != source_week_index
                 or authored_source_slots(existing.payload) != authored_source_slots(source_weeks[source_week_index-1])):
-                raise HTTPException(409, 'Legacy future plan does not match the source successor; reconciliation required')
+                raise recovery_conflict('Legacy future plan does not match the source successor; reconciliation required')
         # Adding dates to legacy work is also placement-only. Preserve its
         # authored source week, working loads and source-scoped variants.
         base = deepcopy(existing.payload)

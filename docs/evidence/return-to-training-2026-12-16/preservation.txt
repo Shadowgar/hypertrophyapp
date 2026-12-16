@@ -1,0 +1,4 @@
+before unchanged after failed preview
+mobile original retained, one sequence, same first workout, one effective set, no advancement
+large-iphone original retained, one sequence, same first workout, one effective set, no advancement
+desktop original retained, one sequence, same first workout, one effective set, no advancement

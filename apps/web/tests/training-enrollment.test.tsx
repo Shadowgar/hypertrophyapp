@@ -99,8 +99,8 @@ test('all outstanding historical plans are shown without choosing one silently',
    }))
  }):original(input,init)));
  render(<TrainingSetupPage/>);
- expect(await screen.findByRole('button',{name:'Preview Switch to Flexible'})).toBeDisabled();
- expect(screen.getByText(/several unfinished plans/)).toBeInTheDocument();
+ expect(await screen.findByText(/several unfinished plans/)).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Preview Switch to Flexible'})).not.toBeInTheDocument();
  expect(screen.getByText('saved-1')).toBeInTheDocument();expect(screen.getByText('saved-2')).toBeInTheDocument();
  expect(state.previews).toHaveLength(0);expect(state.enrollments).toHaveLength(0);
 });
