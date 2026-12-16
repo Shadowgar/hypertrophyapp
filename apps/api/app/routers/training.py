@@ -44,6 +44,11 @@ def next_workout(db: Db, current_user: CurrentUser):
     return lifecycle.next_training(db, current_user)
 
 
+@router.get('/training/recovery')
+def recovery(db: Db, current_user: CurrentUser):
+    return lifecycle.recovery_context(db, current_user)
+
+
 @router.post('/training/enroll/preview')
 def preview(payload: EnrollmentPreview, db: Db, current_user: CurrentUser):
     return lifecycle.enrollment_preview(db, current_user, payload)[0]

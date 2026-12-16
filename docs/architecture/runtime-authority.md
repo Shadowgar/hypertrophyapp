@@ -54,3 +54,15 @@ For `customized_full_body_v1`, C1 selection/calibration and C2 `plan_pilot` own 
 `customized_inventory` owns account location validation and exact setup-to-variant admission; core `customized.inventory.attainable_loads` owns physical load enumeration in canonical kg. `customized_load_evidence` scopes effective receipt chains by account, exact variant, authoritative occurrence date and the existing policy's recency window. Core `customized.calibration` retains comparability/effort/quality admission and now exposes `recommend_calibrated_load` (versioned provisional 10% ceiling, one actual inventory step). The required prescribed set indices are part of the cohort. Corrections/voids rebuild evidence; unknown/missing/conflicting evidence returns monitor. No Authored percentage recipe is reused.
 
 Legacy generated aliases remain readable/history-compatible but their live generation/coaching/frequency writer paths return `customized_preview_required` and `/customize`. The live source-replayed constructor, numerical density floors and generated repair chain are removed from `plan.py`; retained pure compatibility/debug adapters do not write new plans. Today bypasses legacy weak-point naming/swap fallbacks for original Customized exercises and renders the existing decision owner's explanation. Metadata-v2 remains frozen.
+
+## Return-to-training recovery, 2026-12-16
+
+`flexible_training.recovery_context` is a read-only projection of account-owned
+plans, effective occurrence coverage and `next_training`. It delegates outstanding
+work classification to `_legacy_pending`, the same owner used by enrollment;
+calendar display windows do not limit discovery. It neither maps later source
+weeks nor creates occurrences. `enrollment_preview` and User-locked `enroll`
+remain the sole source admission, conversion, consent and replay authorities.
+`resolve_source_successor` retains its guards and returns a typed recovery outcome.
+Week links to historical review; Flexible Home/Today/Week use the existing current
+sequence. [Bounded authorization and limitations](../plans/return-to-training-recovery.md).

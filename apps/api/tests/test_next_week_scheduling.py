@@ -59,7 +59,7 @@ def test_next_week_without_predecessor_conflicts_and_does_not_persist(week):
     user_id, headers, client = week
     result = client.post('/plan/selected-dates/preview', headers=headers, json=request_dates(MONDAY+timedelta(days=7)))
     assert result.status_code == 409, result.text
-    assert 'reconcil' in result.json()['detail'].lower()
+    assert result.json()['detail']['code'] == 'training_recovery_required'
     with SessionLocal() as db:
         assert db.query(WorkoutPlan).filter_by(user_id=user_id).count() == 0
 
@@ -154,7 +154,7 @@ def test_future_activation_cannot_hide_current_legacy_work(week):
         db.commit()
     result=client.post('/plan/selected-dates/preview',headers=headers,json=request_dates(MONDAY+timedelta(days=7)))
     assert result.status_code==409, result.text
-    assert 'reconcil' in result.json()['detail'].lower()
+    assert result.json()['detail']['code'] == 'training_recovery_required'
     with SessionLocal() as db:
         assert db.get(User,user_id).scheduling_timezone is None
         assert db.query(WorkoutPlan).filter_by(user_id=user_id).count()==1
@@ -452,7 +452,7 @@ def test_legacy_future_conversion_requires_the_real_source_successor(week, probl
         assert [s['exercises'] for s in placed.json()['sessions']] == [s['exercises'] for s in original.json()['sessions']]
     else:
         assert preview.status_code == 409, preview.status_code
-        assert 'reconcil' in preview.json()['detail'].lower()
+        assert preview.json()['detail']['code'] == 'training_recovery_required'
         with SessionLocal() as db:
             assert {p.id:p.payload for p in db.query(WorkoutPlan).filter_by(user_id=user_id)} == saved
 
@@ -470,7 +470,7 @@ def test_later_legacy_reservation_invalidates_new_current_preview_without_consum
     assert legacy.json()['mesocycle']['authored_week_index'] == 1
     response = client.post('/plan/generate-week',headers=headers,json={**request,'expected_preview_digest':preview.json()['schedule']['preview_digest']})
     assert response.status_code == 409, response.status_code
-    assert 'reconcil' in response.json()['detail'].lower()
+    assert response.json()['detail']['code'] == 'training_recovery_required'
     with SessionLocal() as db:
         assert db.get(User,user_id).scheduling_timezone is None
         assert db.query(WorkoutPlan).filter_by(user_id=user_id).count() == 1

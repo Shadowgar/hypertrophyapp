@@ -349,7 +349,7 @@ def test_completed_today_and_next_local_week_leave_frozen_history_intact(scenari
     # This intentionally partial synthetic source has no admitted source ordinal.
     # Next-source progression must require reconciliation rather than guess.
     assert generated.status_code == 409, generated.text
-    assert 'reconciliation' in generated.json()['detail']
+    assert generated.json()['detail']['code'] == 'training_recovery_required'
     with SessionLocal() as db:
         frozen = db.get(WorkoutOccurrence, session['workout_occurrence_id'])
         assert frozen.scheduled_date == date(2026,10,6)

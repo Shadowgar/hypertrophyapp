@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { WorkoutWorkload, workloadMode } from "@/components/workout-workload";
-import { api, getToken, getProgramDisplayName, savedSetupValue, type GeneratedWeekExercise, type GeneratedWeekPlan, type HistoryOccurrenceStatus, type ProgramTemplateOption, type Profile, type SchedulingContext, type SelectedDatePlanRequest } from "@/lib/api";
+import { api, ApiError, getToken, getProgramDisplayName, savedSetupValue, type GeneratedWeekExercise, type GeneratedWeekPlan, type HistoryOccurrenceStatus, type ProgramTemplateOption, type Profile, type SchedulingContext, type SelectedDatePlanRequest } from "@/lib/api";
 import { datesInWeek, formatCalendarDate } from "@/lib/calendar-date";
 import { useAppearance } from "@/components/appearance-provider";
 import { displayLoad } from "@/lib/appearance";
@@ -339,6 +339,7 @@ class StaleSchedulingContext extends Error {}
 export default function WeekPage() {
   const [planStatus, setPlanStatus] = useState("Choose 2–5 dates, then preview your week.");
   const [retryPreview, setRetryPreview] = useState(false);
+  const [needsRecovery, setNeedsRecovery] = useState(false);
   const [plan, setPlan] = useState<GeneratedWeekPlan | null>(null);
   const [programs, setPrograms] = useState<ProgramTemplateOption[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -483,7 +484,7 @@ export default function WeekPage() {
     if (!mountedRef.current) return;
     setPreview(null); setPlan(null); setContext(null); setProfile(null); setSelectedProgramId(null); setSelectedProgramMode("auto"); setSelectedDates([]);
     contextRef.current = null; contextToken.current = undefined; profileToken.current = undefined;
-    setIsGenerating(false); setRetryPreview(false);
+    setIsGenerating(false); setRetryPreview(false); setNeedsRecovery(false);
     setPlanStatus("Account changed or session expired. Reload Week before scheduling.");
   }
 
@@ -507,7 +508,7 @@ export default function WeekPage() {
     const targetOffset = weekOffsetRef.current;
     const sourceProgram = contextRef.current?.plan?.program_template_id;
     schedulingRef.current = true;
-    setIsGenerating(true); setRetryPreview(false);
+    setIsGenerating(true); setRetryPreview(false); setNeedsRecovery(false);
     setPlanStatus(activate ? "Activating your reviewed selected dates…" : "Checking your selected dates… No schedule has been activated.");
     let acknowledged = false;
     try {
@@ -551,6 +552,11 @@ export default function WeekPage() {
       if (activate) await refreshContext(request.timezone).catch(() => undefined);
       if (!mountedRef.current) return;
       if (token !== getToken()) { accountChanged(); return; }
+      if (error instanceof ApiError && error.code === "training_recovery_required") {
+        setNeedsRecovery(true);
+        setPlanStatus(error.message);
+        return;
+      }
       setRetryPreview(true);
       setPlanStatus(`Failed to ${activate ? "activate" : "preview"} selected dates: ${error instanceof Error ? error.message : "Unknown error"}`);
     } finally { schedulingRef.current = false; if (mountedRef.current && token === getToken()) setIsGenerating(false); }
@@ -597,6 +603,13 @@ export default function WeekPage() {
     return () => { mounted = false; mountedRef.current = false; ++requests.current; window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
 
+  if (profileState === "ready" && profile?.schedule_mode === "flexible") {
+    return <section className="ux-card space-y-4"><h1>Your Flexible training</h1>
+      <p>Your original workouts continue at your pace. Missing a calendar week does not skip work.</p>
+      <a className="ux-button ux-button-primary min-h-[48px]" href="/today">Open current workout</a>
+      <a className="ux-button ux-button-secondary" href="/history">Review recorded training</a>
+    </section>;
+  }
   const visiblePlan = preview?.plan ?? plan;
   const plannedSets = visiblePlan?.sessions.reduce((sum, session) => sum + session.exercises.reduce((total, exercise) => total + exercise.sets, 0), 0);
   return <div className="ux-page-stack ux-week-root">
@@ -649,6 +662,7 @@ export default function WeekPage() {
       <div id="week-preview-status" className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-4 py-3" role="status" aria-live="polite" aria-atomic="true">
         <p className="text-sm text-zinc-200">{planStatus}</p>
       </div>
+      {needsRecovery ? <a className="ux-button ux-button-primary w-full min-h-[48px]" href="/training/setup">Review earlier workouts</a> : null}
       {retryPreview ? <Button variant="secondary" disabled={isGenerating || previewUnavailable.length > 0} onClick={() => void schedule()}>Retry preview</Button> : null}
       {contextState === "loading" && !context ? <p role="status">Loading your local week…</p> : null}
       {contextState === "error" ? <div role="alert"><p>Could not refresh your week. Any previously loaded plan is still shown.</p><Button variant="secondary" onClick={() => void refreshContext(timezoneRef.current).then(() => setPlanStatus("Week loaded. Review your dates before previewing.")).catch(error => { if (!(error instanceof StaleSchedulingContext)) setPlanStatus("Could not load your week. Try again."); })}>Retry week loading</Button></div> : null}
@@ -661,7 +675,7 @@ export default function WeekPage() {
           mode={workloadMode(visiblePlan.program_template_id, Boolean(visiblePlan.customized))} />
         {!preview ? <p className="ui-meta">{progressLabel(progress[session.workout_occurrence_id ?? ""], progressState)}</p> : null}
         {preview ? <p className="ui-meta">Preview · not activated</p> : session.date === context?.local_today ? <a className="ux-button ux-button-secondary px-4" href="/today">Open scheduled workout</a> : <p className="ui-meta">{session.date < (context?.local_today ?? "") ? "Past scheduled date · see History for performed sets" : "Scheduled · prescriptions below"}</p>}
-      </article>) : <p className="ui-body-sm">{context ? "No active workouts for this week. Select dates and preview your plan." : contextState === "error" ? "Scheduled workouts are unavailable until the week loads." : "Loading scheduled workouts…"}</p>}
+      </article>) : <p className="ui-body-sm">{needsRecovery ? "Your saved training is unchanged." : context ? "No active workouts for this week. Select dates and preview your plan." : contextState === "error" ? "Scheduled workouts are unavailable until the week loads." : "Loading scheduled workouts…"}</p>}
       {plan ? <a className="ux-button ux-button-secondary px-4" href="/history">Review completed sets in History</a> : null}
       {progressState === "error" && plan ? <Button variant="secondary" onClick={() => setProgressReload(value => value + 1)}>Retry saved progress</Button> : null}
     </section>

@@ -189,6 +189,12 @@ def authored_source_slots(payload: dict) -> list[tuple[str, ...]]:
         for session in payload.get('sessions') or [] for exercise in session.get('exercises') or [])
 
 
+def recovery_conflict(diagnostic, message='Review your saved training to choose how to continue. Missed weeks never complete workouts.'):
+    return HTTPException(409, {'code': 'training_recovery_required',
+        'message': message,
+        'diagnostic': diagnostic, 'recovery_path': '/training/setup'})
+
+
 def resolve_source_successor(plans: list[WorkoutPlan], week: SelectedWeek, selected_id: str | None):
     """Reserve the next authored ordinal from saved source identity, without writes.
 
@@ -198,44 +204,45 @@ def resolve_source_successor(plans: list[WorkoutPlan], week: SelectedWeek, selec
     from .program_loader import load_program_template
     if any(p.week_start > week.week_start
         and not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded') for p in plans):
-        raise HTTPException(409, 'Later saved program reservations require progression reconciliation')
+        raise recovery_conflict('Later saved program reservations require progression reconciliation')
     current_monday = week.local_today - timedelta(days=week.local_today.weekday())
     previous = live_week_plans(plans, week.week_start - timedelta(days=7))
     if week.week_start > current_monday and len(previous) != 1:
-        raise HTTPException(409, 'Current-week program is missing or ambiguous; reconcile it before planning next week')
+        raise recovery_conflict('Current-week program is missing or ambiguous; reconcile it before planning next week')
     if week.week_start > current_monday and ((previous[0].payload.get('schedule') or {}).get('mode') != SELECTED_MODE
         or previous[0].schedule_timezone != week.timezone):
-        raise HTTPException(409, 'Reconcile current-week selected dates before planning next week')
+        raise recovery_conflict('Reconcile current-week selected dates before planning next week')
     if previous and (len(previous) != 1 or resolve_selected_program_binding_id(previous[0].payload.get('program_template_id')) != selected_id):
-        raise HTTPException(409, 'Adjacent program identity conflicts; reconcile program progression')
+        raise recovery_conflict('Adjacent program identity conflicts; reconcile program progression')
     if selected_id not in AUTHORED:
         if week.week_start > current_monday:
-            raise HTTPException(409, 'Next-week source progression is not established for this program; reconciliation required')
+            raise recovery_conflict('Next-week source progression is not established for this program; reconciliation required')
         return None, None
     earlier = [p for p in plans if p.week_start < week.week_start
         and resolve_selected_program_binding_id(p.payload.get('program_template_id')) == selected_id
         and not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded')]
     if not previous:
         if earlier:
-            raise HTTPException(409, 'Authored progression has a calendar gap; reconciliation required')
+            raise recovery_conflict('Authored progression has a calendar gap; reconciliation required',
+                'Welcome back. We found an earlier workout plan. Review it to choose how to continue.')
         return None, None
     predecessor = previous[0]
     ordinal = (predecessor.payload.get('mesocycle') or {}).get('authored_week_index')
     template = load_program_template(selected_id)
     source_weeks = template.get('authored_weeks') or []
     if type(ordinal) is not int or not 1 <= ordinal < len(source_weeks):
-        raise HTTPException(409, 'Authored source week is unknown or exhausted; reconciliation required')
+        raise recovery_conflict('Authored source week is unknown or exhausted; reconciliation required')
     expected = authored_source_slots(source_weeks[ordinal-1])
     saved = authored_source_slots(predecessor.payload)
     if not expected or expected != saved:
-        raise HTTPException(409, 'Saved authored week lineage does not match the admitted source; reconciliation required')
+        raise recovery_conflict('Saved authored week lineage does not match the admitted source; reconciliation required')
     # Reject inconsistent or duplicate reservations, rather than counting rows.
     ordinals = [(p.payload.get('mesocycle') or {}).get('authored_week_index') for p in earlier]
     if any(type(value) is not int or value < 1 or value > ordinal for value in ordinals) or len(set(ordinals)) != len(ordinals):
-        raise HTTPException(409, 'Authored source week reservations conflict; reconciliation required')
+        raise recovery_conflict('Authored source week reservations conflict; reconciliation required')
     target = ordinal + 1
     if source_weeks[target-1].get('week_index') != target:
-        raise HTTPException(409, 'Authored source sequence is ambiguous; reconciliation required')
+        raise recovery_conflict('Authored source sequence is ambiguous; reconciliation required')
     dependency = {'owner': 'app.selected_date_plans.resolve_source_successor',
         'policy': 'saved-predecessor-source-successor-v1', 'program_template_id': selected_id,
         'predecessor_plan_id': predecessor.id, 'predecessor_week_start': predecessor.week_start.isoformat(),
@@ -339,7 +346,7 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
             source_weeks = load_program_template(selected_id).get('authored_weeks') or []
             if (type(saved_ordinal) is not int or saved_ordinal != source_week_index
                 or authored_source_slots(existing.payload) != authored_source_slots(source_weeks[source_week_index-1])):
-                raise HTTPException(409, 'Legacy future plan does not match the source successor; reconciliation required')
+                raise recovery_conflict('Legacy future plan does not match the source successor; reconciliation required')
         # Adding dates to legacy work is also placement-only. Preserve its
         # authored source week, working loads and source-scoped variants.
         base = deepcopy(existing.payload)

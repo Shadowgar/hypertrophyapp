@@ -1161,7 +1161,16 @@ export type TrainingEnrollmentPreview = {digest: string; program_id: string; ses
   first_session: Omit<WorkoutSession, "title"> & {title?: string; name?: string}; legacy_plan_id?: string | null; available: boolean;
   blockers?: Array<{code: string; message?: string}>; source_notice?: string};
 
+export type TrainingRecovery = {
+  outstanding_count: number; switch_plan_id: string | null; next: TrainingNext;
+  plans: Array<{plan_id: string; week_start: string; program_id: string | null; program_week: number | null;
+    outstanding: boolean; completed_workouts: number | null; remaining_workouts: number | null; last_training_date?: string | null;
+    sessions: Array<{name: string; scheduled_date: string | null;
+      coverage: {known: boolean; required: number | null; completed: number; complete: boolean}}>}>;
+};
+
 export const api = {
+  getTrainingRecovery: () => readRequest<TrainingRecovery>("/training/recovery"),
   getNextTraining: () => readRequest<TrainingNext>("/training/next"),
   previewTrainingEnrollment: (payload: TrainingEnrollmentInput) => request<TrainingEnrollmentPreview>("/training/enroll/preview", {method: "POST", body: JSON.stringify(payload)}),
   enrollTraining: (payload: TrainingEnrollmentInput & {preview_digest: string; command_id: string; confirmed: true}) => request<TrainingNext>("/training/enroll", {method: "POST", body: JSON.stringify(payload)}),
