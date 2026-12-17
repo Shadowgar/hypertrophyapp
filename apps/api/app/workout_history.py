@@ -40,7 +40,7 @@ def require_replay_context(record):
     return context
 
 
-def rebuild_exercise_state(db, *, user_id, primary_exercise_id):
+def rebuild_exercise_state(db, *, user_id, primary_exercise_id, discarding_occurrence=None):
     # Include voids when finding the original baseline and amendment ordering.
     records = db.query(WorkoutSetLog).filter_by(user_id=user_id, primary_exercise_id=primary_exercise_id).all()
     by_id = {row.id: row for row in records}
@@ -59,7 +59,15 @@ def rebuild_exercise_state(db, *, user_id, primary_exercise_id):
     first = require_replay_context(replayable[0])
     if any(row.replay_context is None and row.created_at >= root(replayable[0]).created_at for row in records):
         raise HTTPException(409, "Uncaptured history intersects replay coverage; no correction committed")
-    values = deepcopy(first["state_before"])
+    values = deepcopy(first.get("replay_baseline", first["state_before"]))
+    if discarding_occurrence and replayable[0].workout_occurrence_id == discarding_occurrence:
+        # Preserve the original capture for audit. All amendments of the first
+        # surviving root must seed future corrections from the same baseline.
+        survivor = next((row for row in replayable if row.workout_occurrence_id != discarding_occurrence), None)
+        if survivor is not None:
+            for row in replayable:
+                if root(row).id == root(survivor).id:
+                    row.replay_context = {**row.replay_context, "replay_baseline": deepcopy(values)}
     baseline = deepcopy(values)
     inputs_by_record = {}
     effective_ids = []

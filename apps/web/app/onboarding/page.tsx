@@ -352,10 +352,10 @@ function SetupForm({ onAccountChanged, recoverDraft }: { onAccountChanged: () =>
       <SetupCard title="Follow the original plan"><p>Exercises, set targets and techniques stay as authored. Working loads can adapt.</p></SetupCard>
       <SetupCard title="Choose actual training dates"><p>Review each session’s workload before activating a schedule. Phase 1 and Phase 2 stay separate.</p></SetupCard>
       <fieldset className={styles.checks}><legend>Training schedule</legend>
-        <label className={styles.check}><input type="radio" name="schedule-mode" checked={answers.scheduleMode === 'calendar'} onChange={() => update('scheduleMode', 'calendar')} />Calendar · choose actual dates</label>
-        <label className={styles.check}><input type="radio" name="schedule-mode" checked={answers.scheduleMode === 'flexible'} onChange={() => update('scheduleMode', 'flexible')} />Flexible · complete original workouts at your pace</label>
+        <label className={styles.check}><input type="radio" name="schedule-mode" checked={answers.scheduleMode === 'calendar'} onChange={() => update('scheduleMode', 'calendar')} />Flexible dates · redistribute workouts across 2–5 days</label>
+        <label className={styles.check}><input type="radio" name="schedule-mode" checked={answers.scheduleMode === 'flexible'} onChange={() => update('scheduleMode', 'flexible')} />Original workouts · train at your own pace</label>
       </fieldset>
-      {answers.scheduleMode === 'flexible' ? <p>Dates are optional. Original source workouts stay separate and may span more than seven days. Expected frequency never compresses their exercises or sets.</p> : null}
+      {answers.scheduleMode === 'flexible' ? <p>Original workouts keep their grouping. Choose Flexible dates above to spread all sets across your available days.</p> : null}
       <Link className={styles.secondaryLink} href={`/guides/${encodeURIComponent(answers.selectedProgramId || '')}`}>Read the program guide</Link>
       <div className={styles.actions}><Button type="button" disabled={!selectedProgram} onClick={() => move('basics')}>Use {programName}</Button><Button type="button" variant="ghost" onClick={() => move('authored')}>Compare programs</Button></div>
     </div> : null}

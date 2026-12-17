@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, ApiError, getToken, type TrainingCommand, type TrainingNext, type TrainingOperation } from '@/lib/api';
+import {getProgramDisplayName} from '@/lib/api';
 import { accountScope } from '@/lib/appearance';
 import { acknowledgeLogCommand, hasPendingWorkoutCommands, pendingLogPayload, retainLogPayload } from '@/lib/workout-identity';
 import { WorkoutWorkload } from '@/components/workout-workload';
@@ -113,9 +114,13 @@ export function FlexibleTraining({ accountToken, onResolved, onContinue, canChan
   return <section className="ux-card space-y-3" aria-label="Flexible training">
     <p className="ux-eyebrow">Flexible · original source workouts</p>
     <h2>{next.session?.title??(next.action==='none'?next.state==='retired'?'Program retired':'End of source sequence':'Training needs review')}</h2>
-    <p className="ux-muted">{next.expected_sessions_per_week?`Expected ${next.expected_sessions_per_week} visits per week. `:''}Dates are optional. Unfinished work stays available across weeks.</p>
+    {next.program_id && next.source_sessions ? <>
+      <p>{getProgramDisplayName({id:next.program_id})} {next.source_week ? `· Week ${next.source_week} of ${next.source_weeks}` : null}</p>
+      <p>{next.source_sessions} original workouts · {next.completed_sessions} finished · {next.remaining_sessions} upcoming</p>
+      <Link href="/week" className="ux-button ux-button-secondary">Change training days or reset</Link>
+    </> : null}
     {next.action==='none'?<Link className="ux-button ux-button-secondary" href="/training/setup">Review new Flexible program</Link>:null}
-    {next.source_position !== undefined ? <p className="ux-muted">Source workout {next.source_position + 1}</p> : null}
+    {next.action!=='none' && next.source_position !== undefined ? <p className="ux-muted">Source workout {next.source_position + 1}</p> : null}
     {next.session?<WorkoutWorkload exercises={next.session.exercises} timeBudgetMinutes={timeBudgetMinutes} mode="flexible"/>:null}
     {next.action==='none'?<p>{next.state==='retired'?'This program was retired. Prescriptions, receipts and incomplete work remain in History; retirement is not successful completion.':'Review History for full and incomplete session closures. Source exhaustion does not turn missing work into completion.'}</p>:null}
     {next.source_notice?<p className="ux-muted">{next.source_notice}</p>:null}

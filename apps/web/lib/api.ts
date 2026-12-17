@@ -416,6 +416,7 @@ export type GeneratedWeekPlan = {
 };
 
 export type SelectedDatePlanRequest = {
+  adapt_availability?: boolean;
   template_id?: string | null;
   week_start: string;
   selected_dates: string[];
@@ -1145,6 +1146,8 @@ export type NextPlannedWorkout = {
 
 export type TrainingOperation = "start" | "pause" | "resume" | "finish" | "end-early" | "reconcile" | "retire";
 export type TrainingNext = {
+  program_id?: string; source_sessions?: number; source_weeks?: number; source_week?: number | null;
+  completed_sessions?: number; remaining_sessions?: number;
   mode: "calendar" | "flexible";
   sequence_id?: string; revision?: number; source_position?: number; state?: string;
   action: "start" | "resume" | "active" | "finish" | "none" | "blocked";
@@ -1170,6 +1173,9 @@ export type TrainingRecovery = {
 };
 
 export const api = {
+  reviewControl: (action: string) => request<{digest:string; sets:number}>("/training/control/review", {method:"POST", body:JSON.stringify({action})}),
+  confirmControl: (action:string, digest:string, confirmation:string) => request<{occurrence_id:string|null}>("/training/control/confirm", {method:"POST", body:JSON.stringify({action,digest,confirmation})}),
+  programVolume: (id:string) => readRequest<{weeks:number[]; sessions:number; working_sets:number; exercises:number}>("/training/volume/"+encodeURIComponent(id)),
   getTrainingRecovery: () => readRequest<TrainingRecovery>("/training/recovery"),
   getNextTraining: () => readRequest<TrainingNext>("/training/next"),
   previewTrainingEnrollment: (payload: TrainingEnrollmentInput) => request<TrainingEnrollmentPreview>("/training/enroll/preview", {method: "POST", body: JSON.stringify(payload)}),

@@ -122,7 +122,14 @@ def next_training(db, user, sequence=None):
     if sequence is None:
         return {'mode': 'calendar', 'action': 'none'}
     day = _day(sequence)
-    result = {'mode': 'flexible', 'sequence_id': sequence.id, 'revision': sequence.revision,
+    manifest = sequence.source_catalog.get('manifest') or []
+    completed = db.query(WorkoutOccurrence).filter_by(user_id=user.id, sequence_id=sequence.id,
+        execution_state='finished').count()
+    result = {'program_id': sequence.program_id, 'source_sessions': len(manifest),
+        'source_weeks': len({entry['source_week'] for entry in manifest}),
+        'source_week': manifest[sequence.cursor]['source_week'] if sequence.cursor < len(manifest) else None,
+        'completed_sessions': completed, 'remaining_sessions': len(manifest) - sequence.cursor,
+        'mode': 'flexible', 'sequence_id': sequence.id, 'revision': sequence.revision,
         'source_position': sequence.cursor, 'state': sequence.state, 'local_day': str(day), 'timezone': sequence.timezone,
         'expected_sessions_per_week': sequence.expected_sessions_per_week,
         'source_notice': sequence.source_catalog.get('coverage_notice'), 'blockers': [],
@@ -445,6 +452,9 @@ def command(db, user, sequence_id, operation, payload):
 def validate_performance(db, user, occurrence, context_id):
     if not occurrence.sequence_id:
         guard_calendar(db, user.id)
+        plan = db.query(WorkoutPlan).filter_by(id=occurrence.plan_id, user_id=user.id).one_or_none()
+        if plan and plan.payload.get("program_reset"):
+            raise HTTPException(409, "This program was reset. Open your current workout.")
         return
     sequence = current_sequence(db, user.id)
     context = occurrence.execution_context or {}

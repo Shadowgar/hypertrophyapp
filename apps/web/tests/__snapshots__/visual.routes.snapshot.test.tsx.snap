@@ -97,6 +97,31 @@ exports[`visual snapshot: week route 1`] = `
       America/New_York
     </p>
   </header>
+  <details
+    class="ux-card space-y-3"
+    id="training-controls"
+  >
+    <summary
+      class="min-h-12 cursor-pointer font-semibold"
+    >
+      Cancel workout or reset training
+    </summary>
+    <button
+      class="ux-button ux-button-secondary w-full min-h-12"
+    >
+      Cancel current workout
+    </button>
+    <button
+      class="ux-button ux-button-secondary w-full min-h-12"
+    >
+      Reset current program
+    </button>
+    <button
+      class="ux-button ux-button-secondary w-full min-h-12"
+    >
+      Reset all training data
+    </button>
+  </details>
   <p
     class="text-sm"
   >
@@ -114,7 +139,29 @@ exports[`visual snapshot: week route 1`] = `
     <section
       aria-label="Week scheduling"
       class="ux-card ux-week-schedule space-y-3"
+      id="week-program-dates"
     >
+      <label
+        class="block"
+      >
+        Training program
+        <select
+          aria-label="Training program"
+          class="ui-select w-full min-h-12"
+        >
+          <option
+            disabled=""
+            value=""
+          >
+            Choose your program
+          </option>
+          <option
+            value="pure_bodybuilding_phase_1_full_body"
+          >
+            Full Body Phase 1
+          </option>
+        </select>
+      </label>
       <div
         aria-label="Select planning week"
         class="flex flex-wrap gap-2"
@@ -314,6 +361,19 @@ exports[`visual snapshot: week route 1`] = `
         0
          of 2–5 dates selected
       </p>
+      <label
+        class="block"
+      >
+        Minutes per visit (optional)
+        <input
+          class="ux-input w-full"
+          max="600"
+          min="1"
+          placeholder="No limit"
+          type="number"
+          value=""
+        />
+      </label>
       <div
         class="space-y-1 text-sm"
         id="week-preview-requirements"

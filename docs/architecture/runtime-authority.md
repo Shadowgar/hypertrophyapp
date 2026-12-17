@@ -1,5 +1,7 @@
 # Runtime decision authority
 
+**P0 owner directive.** [Training recovery](../plans/p0-training-recovery.md) takes priority over other roadmap work and supersedes the whole-week freeze for reviewed adaptive changes. Original workout playback remains available.
+
 Status: **Proposed target ownership**, with descriptive today-column from AUD-20260928 at `df9965232ce731f8234d222acc526a90bc6be620`. [System target](system.md) and [current state](current-state.md) are distinct. Relocation is incremental; a module name alone does not prove exclusive authority.
 
 Mode notation: A = Authored; C = explicitly consented Customized. All decisions use typed normalized inputs, explicit context/clock and versioned artifacts. Raw onboarding cannot enter construction decisions; AI explanations never supply authoritative prescriptions. Traces require input/evidence/rule versions, permitted scope, result/conflicts and override/consent outcomes, without published secrets/personal data.

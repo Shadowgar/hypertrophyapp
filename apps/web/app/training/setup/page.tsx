@@ -1,5 +1,6 @@
 "use client";
 
+import { TrainingControls } from "@/components/training-controls";
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -100,12 +101,14 @@ export default function TrainingSetupPage() {
   if(!token)return <section className="ux-card space-y-3"><h1>Flexible training</h1><p>Sign in to review your own saved training.</p><Link href="/login?next=%2Ftraining%2Fsetup">Sign in</Link></section>;
   return <div className="mx-auto max-w-3xl space-y-5">
     <h1>{enrolled?'Your current training':hasLegacyPlan?'Welcome back':recovery?.plans.length||recovery?.next.sequence_id?'Start a fresh training sequence':'Set up Flexible training'}</h1>
+    <Link className="ux-button ux-button-primary w-full min-h-12" href="/week">Choose days and adapt workouts</Link>
+    <TrainingControls />
     {restartIds?preview?null:<section className="ux-card space-y-3">
       <h2>{getProgramDisplayName({id:program})}</h2>
       <p>You have two saved weeks. Start from Week 1 in Flexible training without choosing dates.</p>
       <p>We’ll check both weeks for activity first. Nothing changes until you confirm.</p>
       <button className="ux-button ux-button-primary w-full min-h-[48px]" disabled={busy||Boolean(pending)||trainingRecoveryBlocked(token)} onClick={()=>void review()}>{busy?'Checking both weeks…':'Start fresh from Week 1'}</button>
-    </section>:<p className="ux-muted">Follow original source workouts at your pace. Dates are optional; expected frequency never compresses their exercises, sets or instructions.</p>}
+    </section>:<p className="ux-muted">For the original five workouts per program week, continue below.</p>}
     {recovery?.plans.length && !enrolled && !restartIds?<section className="ux-card space-y-4" aria-label="Earlier workout plans">
       <h2>Your earlier workout plans</h2>
       <p>A saved plan is not completed training. Missed weeks never skip workouts.</p>

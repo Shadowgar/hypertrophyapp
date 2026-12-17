@@ -188,7 +188,7 @@ export default function HomePage() {
         <aside className="space-y-4" aria-label="Your training week">
           <div className="ux-card space-y-3">
             <h2>{flexible ? "Your pace" : "This week"}</h2>
-            {flexible ? <p className="ux-muted">{data.profile?.expected_sessions_per_week ? `Expected ${data.profile.expected_sessions_per_week} visits per week. ` : "No expected frequency set. "}Your original source block can span calendar weeks. Missing a date does not skip work.</p> : <>
+            {flexible ? <p className="ux-muted"><Link className="ux-button ux-button-primary" href="/week">Choose training days or reset</Link> {data.profile?.expected_sessions_per_week ? `Expected ${data.profile.expected_sessions_per_week} visits per week. ` : "No expected frequency set. "}Your original source block can span calendar weeks. Missing a date does not skip work.</p> : <>
             {data.week?.week_start && currentDates.length ? <ol className="grid grid-cols-7 gap-1" aria-label="Selected training dates">
               {datesInWeek(data.week.week_start).map(date => <li key={date}>
                 <Link href="/week" aria-label={`${formatCalendarDate(date)}${currentDates.includes(date) ? ", training scheduled" : ", no training scheduled"}`} aria-current={date === data.week?.local_today ? "date" : undefined}

@@ -1,5 +1,7 @@
 # Completion-driven Flexible training contract
 
+**P0 owner directive.** [Training recovery](../plans/p0-training-recovery.md) takes priority over other roadmap work and supersedes the whole-week freeze for reviewed adaptive changes. Original workout playback remains available.
+
 Status: **Owner-approved for bounded implementation in draft PR #133, with the
 amendments below, 2026-10-30.** Reviewed proposal:
 `31bc5315c58832adf209b84424becef1384ce4fe`; protected base:

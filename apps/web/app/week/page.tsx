@@ -5,9 +5,11 @@ import { authoredRelationshipLabels } from "@/lib/authored-relationships";
 
 import { useEffect, useRef, useState } from "react";
 
+import { WorkoutWorkload, workloadMode } from "@/components/workout-workload";
+import { TrainingControls } from "@/components/training-controls";
+import { ProgramVolume } from "@/components/program-volume";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
-import { WorkoutWorkload, workloadMode } from "@/components/workout-workload";
 import { api, ApiError, getToken, getProgramDisplayName, savedSetupValue, type GeneratedWeekExercise, type GeneratedWeekPlan, type HistoryOccurrenceStatus, type ProgramTemplateOption, type Profile, type SchedulingContext, type SelectedDatePlanRequest } from "@/lib/api";
 import { datesInWeek, formatCalendarDate } from "@/lib/calendar-date";
 import { useAppearance } from "@/components/appearance-provider";
@@ -336,7 +338,18 @@ function SchedulingWarnings({ plan }: { plan: GeneratedWeekPlan }) {
 
 class StaleSchedulingContext extends Error {}
 
+function restMinutes(exercises: GeneratedWeekExercise[]) {
+  // Only count between-set intervals with readable minute ranges. No invented rep speed.
+  return exercises.reduce((minutes, exercise)=>{
+    const range=exercise.rest?.match(/^~?\s*(\d+(?:\.\d+)?)\s*(?:[-–]\s*\d+(?:\.\d+)?)?\s*min/i);
+    if (!range || exercise.source_relationships?.some(r=>r.kind==="superset")) return minutes;
+    return minutes + Math.max(0,exercise.sets-1)*Number(range[1]);
+  },0);
+}
+
 export default function WeekPage() {
+  const [adapting, setAdapting] = useState(false);
+  const [minutes, setMinutes] = useState("");
   const [planStatus, setPlanStatus] = useState("Choose 2–5 dates, then preview your week.");
   const [retryPreview, setRetryPreview] = useState(false);
   const [needsRecovery, setNeedsRecovery] = useState(false);
@@ -470,6 +483,7 @@ export default function WeekPage() {
     catch { timezoneValid = false; }
   }
   const previewUnavailable = [
+    minutes && (!Number.isInteger(Number(minutes)) || Number(minutes)<1 || Number(minutes)>600) ? "Enter 1–600 minutes or leave the limit blank." : null,
     profileState !== "ready" || !profile ? "Load your saved profile before previewing dates." : null,
     needsSetup ? "Finish saving your setup profile before previewing dates." : null,
     missingProgram ? "Choose a program or Auto before previewing dates." : null,
@@ -490,7 +504,7 @@ export default function WeekPage() {
 
   function makeRequest(): SelectedDatePlanRequest | null {
     if (previewUnavailable.length || !context || contextToken.current !== getToken() || profileToken.current !== getToken()) return null;
-    return { template_id: selectedProgramId ?? plan?.program_template_id ?? null, week_start: context.week_start,
+    return { ...(adapting || (plan && !customizedProgram) ? {adapt_availability:true}:{}), template_id: selectedProgramId ?? plan?.program_template_id ?? null, week_start: context.week_start,
       selected_dates: [...selectedDates].sort(), timezone: timezone.trim(), expected_placement_revision: context.placement_revision };
   }
 
@@ -525,6 +539,7 @@ export default function WeekPage() {
         await api.activateSelectedDates({ ...request, expected_preview_digest: preview.digest });
         if (!mountedRef.current) return;
         if (token !== getToken()) { accountChanged(); return; }
+        if (adapting) { window.location.replace("/week"); return; }
         acknowledged = true;
         setPreview(null);
         setPlanStatus("Selected dates activated. Refreshing your saved schedule…");
@@ -572,7 +587,7 @@ export default function WeekPage() {
       if (!active || token !== getToken()) return;
       profileToken.current = token;
       setProfile(loadedProfile);
-      setSelectedProgramId(savedSetupValue(loadedProfile, "selected_program_id"));
+      setSelectedProgramId(loadedProfile.schedule_mode==="flexible" ? loadedProfile.effective_program_id ?? loadedProfile.selected_program_id ?? null : savedSetupValue(loadedProfile, "selected_program_id"));
       setSelectedProgramMode(loadedProfile.program_selection_mode ?? (savedSetupValue(loadedProfile, "selected_program_id") ? "manual" : "auto"));
       setProfileState("ready");
     }).catch(() => {
@@ -603,14 +618,17 @@ export default function WeekPage() {
     return () => { mounted = false; mountedRef.current = false; ++requests.current; window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
 
-  if (profileState === "ready" && profile?.schedule_mode === "flexible") {
+  if (!adapting && profileState === "ready" && profile?.schedule_mode === "flexible") {
     return <section className="ux-card space-y-4"><h1>Your Flexible training</h1>
-      <p>Your original workouts continue at your pace. Missing a calendar week does not skip work.</p>
+      <button className="ux-button ux-button-primary w-full min-h-12" onClick={()=>setAdapting(true)}>Choose training days</button>
+      <p>Adapt your next full program week to 2–5 training days. Recorded workouts stay in History.</p>
+      <TrainingControls />
       <a className="ux-button ux-button-primary min-h-[48px]" href="/today">Open current workout</a>
       <a className="ux-button ux-button-secondary" href="/history">Review recorded training</a>
     </section>;
   }
   const visiblePlan = preview?.plan ?? plan;
+  const restConflict = Boolean(minutes && preview?.plan.sessions.some(session=>restMinutes(session.exercises)>=Number(minutes)));
   const plannedSets = visiblePlan?.sessions.reduce((sum, session) => sum + session.exercises.reduce((total, exercise) => total + exercise.sets, 0), 0);
   return <div className="ux-page-stack ux-week-root">
     <header>
@@ -619,9 +637,18 @@ export default function WeekPage() {
       <p className="ui-body-sm">Choose the dates you can train. Preview the workouts before activating your schedule.</p>
       {context ? <p className="ui-meta">{formatCalendarDate(context.week_start)} – {formatCalendarDate(datesInWeek(context.week_start)[6])} · {context.timezone}</p> : null}
     </header>
+    <TrainingControls />
     <p className="text-sm"><a className="underline" href={plan?.customized?.proposal_id?`/customize?proposal=${encodeURIComponent(plan.customized.proposal_id)}`:"/customize"}>{plan?.customized?"Manage Customized dates or replace program":"Customize My Workout"}</a> · Review explicit date changes and program replacement.</p>
     <div className="ux-week-layout">
-    <section className="ux-card ux-week-schedule space-y-3" aria-label="Week scheduling">
+    <section id="week-program-dates" className="ux-card ux-week-schedule space-y-3" aria-label="Week scheduling">
+      <label className="block">Training program
+        <select aria-label="Training program" className="ui-select w-full min-h-12" value={selectedProgramId??""} disabled={adapting || isGenerating || profileState!=="ready"}
+          onChange={event=>{setSelectedProgramId(event.target.value);setSelectedProgramMode("manual");setPreview(null);setNeedsRecovery(false);setPlanStatus("Select your available days.");}}>
+          <option value="" disabled>Choose your program</option>
+          {programs.map(p=><option key={p.id} value={p.id}>{getProgramDisplayName(p)}</option>)}
+        </select>
+      </label>
+      {adapting && <p role="status">Activating replaces your original workout sequence with a date-based schedule for this phase. History stays saved.</p>}
       <div className="flex flex-wrap gap-2" aria-label="Select planning week">
         <Button aria-pressed={weekOffset === 0} disabled={isGenerating} onClick={() => void switchWeek(0)}>Current week</Button>
         <Button aria-pressed={weekOffset === 1} disabled={isGenerating} onClick={() => void switchWeek(1)}>Next week</Button>
@@ -652,13 +679,18 @@ export default function WeekPage() {
       {context && selectedDates.some((date) => date < context.local_today) ? <p className="text-sm text-amber-300">Elapsed dates are placements only; selecting them does not create performed workout history.</p> : null}
       {profileState === "loading" ? <p role="status">Loading your profile…</p> : null}
       {profileState === "error" ? <div role="alert"><p>Your profile could not be loaded. Retry before previewing dates or saving program preferences.</p><Button variant="secondary" onClick={() => setProfileReload(value => value + 1)}>Retry profile loading</Button></div> : null}
+      <label className="block">Minutes per visit (optional)
+        <input type="number" min={1} max={600} className="ux-input w-full" placeholder="No limit" value={minutes} onChange={e=>{setMinutes(e.target.value);setPreview(null);}}/>
+      </label>
       <div id="week-preview-requirements" className="space-y-1 text-sm">
         {previewUnavailable.map(reason => <p key={reason}>{reason}</p>)}
         {needsSetup || missingProgram ? <a className="underline" href="/onboarding">Resume Setup</a> : null}
         {customizedProgram ? <a className="underline" href="/customize">Open Customized planning</a> : null}
       </div>
       <Button aria-label="Preview selected dates" className="w-full min-h-[48px]" aria-describedby="week-preview-requirements week-preview-status" disabled={isGenerating || isSavingProgramSelection || previewUnavailable.length > 0} onClick={() => schedule()}>{isGenerating ? "Checking dates..." : "Preview selected dates"}</Button>
-      {preview ? <Button aria-label="Activate selected dates" className="w-full min-h-[48px]" disabled={isGenerating} onClick={() => schedule(true)}>Activate selected dates</Button> : null}
+      {restConflict && <p role="alert">The listed rest intervals alone reach your time limit. Add a training day or allow more time, then preview again.</p>}
+      {preview && minutes && !restConflict && <p role="status">Check the workload below against your {minutes}-minute limit. If it won’t fit, select more visits or allow more time. No sets are removed.</p>}
+      {preview ? <Button aria-label="Activate selected dates" className="w-full min-h-[48px]" disabled={isGenerating || restConflict} onClick={() => schedule(true)}>Activate selected dates</Button> : null}
       <div id="week-preview-status" className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-4 py-3" role="status" aria-live="polite" aria-atomic="true">
         <p className="text-sm text-zinc-200">{planStatus}</p>
       </div>
@@ -669,10 +701,12 @@ export default function WeekPage() {
     </section>
     <section className="ux-card ux-week-sessions" aria-label="Scheduled sessions">
       <h2 className="ui-title-section">{preview ? "Preview your sessions" : "Your sessions"}</h2>
+      {visiblePlan && <ProgramVolume key={visiblePlan.program_template_id} plan={visiblePlan} progress={progress} preview={Boolean(preview)}/>}
       {visiblePlan?.sessions.length ? visiblePlan.sessions.map((session) => <article className="ux-week-session" key={session.workout_occurrence_id ?? session.session_id}>
         <p className="ui-meta">{formatCalendarDate(session.date)}</p><h3>{session.title}</h3>
-        <WorkoutWorkload exercises={session.exercises} timeBudgetMinutes={profile?.session_time_budget_minutes}
+        <WorkoutWorkload compact exercises={session.exercises} timeBudgetMinutes={minutes?Number(minutes):profile?.session_time_budget_minutes}
           mode={workloadMode(visiblePlan.program_template_id, Boolean(visiblePlan.customized))} />
+        {restMinutes(session.exercises)>0 && <p className="ui-meta">About {restMinutes(session.exercises)}+ min of listed rests, plus lifting, warm-up and setup.</p>}
         {!preview ? <p className="ui-meta">{progressLabel(progress[session.workout_occurrence_id ?? ""], progressState)}</p> : null}
         {preview ? <p className="ui-meta">Preview · not activated</p> : session.date === context?.local_today ? <a className="ux-button ux-button-secondary px-4" href="/today">Open scheduled workout</a> : <p className="ui-meta">{session.date < (context?.local_today ?? "") ? "Past scheduled date · see History for performed sets" : "Scheduled · prescriptions below"}</p>}
       </article>) : <p className="ui-body-sm">{needsRecovery ? "Your saved training is unchanged." : context ? "No active workouts for this week. Select dates and preview your plan." : contextState === "error" ? "Scheduled workouts are unavailable until the week loads." : "Loading scheduled workouts…"}</p>}

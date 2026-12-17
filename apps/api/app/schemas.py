@@ -350,6 +350,7 @@ class MoveNextPlannedWorkoutRequest(BaseModel):
 
 
 class GenerateWeekPlanRequest(BaseModel):
+    adapt_availability: bool = Field(default=False, strict=True)
     template_id: str | None = None
     target_days: int | None = Field(default=None, ge=2, le=5)
     week_start: date | None = None

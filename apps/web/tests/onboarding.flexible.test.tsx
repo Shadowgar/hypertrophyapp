@@ -8,7 +8,7 @@ test('explicit Flexible intake saves optional expectation without weekday or hid
   const calls:Call[]=[];installSetupApi(calls);renderSetup();await createAccount();
   fireEvent.click(screen.getByRole('button',{name:/Follow an Authored program/}));
   fireEvent.click(await screen.findByRole('button',{name:/^Full Body Phase 1/}));
-  fireEvent.click(screen.getByRole('radio',{name:/Flexible/}));
+  fireEvent.click(screen.getByRole('radio',{name:/Original workouts/}));
   fireEvent.click(screen.getByRole('button',{name:'Use Full Body Phase 1'}));
   fireEvent.change(screen.getByLabelText('Age'),{target:{value:'34'}});
   fireEvent.change(screen.getByLabelText(/Body weight \(/),{target:{value:'180'}});
