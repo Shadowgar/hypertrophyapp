@@ -1,4 +1,5 @@
 """Account-owned training lifecycle controls. Never mutate source or health data."""
+from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -128,9 +129,17 @@ def execute(db, user, payload):
         if not occurrence.sequence_id:
             # Retire the attempt identity so a delayed write cannot restore its sets.
             plan = _owned(db, m.WorkoutPlan, uid).filter_by(id=occurrence.plan_id).one()
-            resets = dict(plan.payload.get('attempt_resets') or {})
-            resets[str(occurrence.session_slot)] = str(uuid4())
-            plan.payload = {**plan.payload, 'attempt_resets': resets}
+            updated = deepcopy(plan.payload)
+            slot = occurrence.session_slot
+            updated.setdefault('attempt_resets', {})[str(slot)] = str(uuid4())
+            schedule = updated.get('schedule') or {}
+            retained = schedule.get('retained_placements') or {}
+            if str(slot) in retained:
+                del retained[str(slot)]
+                updated['sessions'][slot]['placement_revision'] = plan.placement_revision
+                dependencies = schedule['activation_dependencies']
+                dependencies['protected_slots'] = [s for s in dependencies['protected_slots'] if s != slot]
+            plan.payload = updated
             if persisted:
                 db.delete(occurrence)
         db.flush()
@@ -160,7 +169,9 @@ def execute(db, user, payload):
                 if schedule.get('mode') != 'selected_dates_superseded_v1':
                     row.payload = {**row.payload, 'program_reset': True, 'schedule': {
                         **schedule, 'mode': 'selected_dates_superseded_v1'}}
-            for model in (m.WorkoutSessionState, m.ExerciseState, m.AuthoredLoadState):
+            # Historical session projections are keyed by occurrence. Generated
+            # corrections require them even after the plan stops being active.
+            for model in (m.ExerciseState, m.AuthoredLoadState):
                 _owned(db, model, uid).delete(synchronize_session=False)
         user.schedule_mode = 'calendar'
         user.selected_program_id = None

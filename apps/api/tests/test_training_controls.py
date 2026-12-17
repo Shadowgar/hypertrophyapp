@@ -143,13 +143,17 @@ def test_optional_frequency_without_enrollment_and_calendar_cancel(scenario, mon
     first = client.get('/workout/today', headers=headers).json()
     assert first['workout_occurrence_id'] != projected['workout_occurrence_id']
     log(client, headers, first, expected_placement_revision=1)
+    schedule(client, headers, (0, 2, 4, 6), 1)
     assert confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT').status_code == 200
     current = client.get('/workout/today', headers=headers).json()
     assert current['workout_occurrence_id'] != first['workout_occurrence_id']
     assert current['exercises'][0]['completed_sets'] == 0
     with SessionLocal() as db:
         assert not db.query(WorkoutSetLog).filter_by(user_id=uid).count()
-        assert db.query(WorkoutPlan).filter_by(user_id=uid).count() == 1
+        latest = db.query(WorkoutPlan).filter_by(user_id=uid).one()
+        assert latest.payload['sessions'][0]['placement_revision'] == latest.placement_revision == 2
+        assert latest.payload['schedule']['retained_placements'] == {}
+    log(client, headers, current, expected_placement_revision=2)
 
 
 def test_move_missed_day_after_completed_monday(scenario, monkeypatch):
@@ -204,6 +208,10 @@ def test_cancel_generated_replays_previous_progression(scenario, monkeypatch):
     result = confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT')
     assert result.status_code == 200, result.text
     assert progression(uid) == baseline
+    assert confirm(client, headers, reviewed(client, headers, 'program'), 'RESET PROGRAM').status_code == 200
+    from test_workout_history_corrections import undo
+    result = undo(client, headers, prior)
+    assert result.status_code == 200, result.text
 
 
 def test_customized_reset_binds_and_deletes_only_owned_records(scenario, monkeypatch):
