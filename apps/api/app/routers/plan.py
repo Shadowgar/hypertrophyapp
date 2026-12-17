@@ -2134,6 +2134,7 @@ def _current_regenerate_would_replace_with_existing_progress(
         .filter(WorkoutPlan.user_id == current_user.id, WorkoutPlan.week_start == replace_week_start)
         .all()
     )
+    rows_to_replace = [row for row in rows_to_replace if not row.payload.get("program_reset")]
     target_occurrence_ids = [session["workout_occurrence_id"] for row in rows_to_replace
         if resolve_selected_program_binding_id((row.payload or {}).get("program_template_id")) == replace_binding_id
         for session in identified_sessions(row)]
@@ -2309,7 +2310,7 @@ def preview_selected_dates(payload: GenerateWeekPlanRequest, db: DbSession, curr
         raise HTTPException(400, PROFILE_INCOMPLETE_DETAIL)
     return selected_week_command(db=db, user=current_user, explicit_template_id=payload.template_id,
         selected_week=validate_request(payload, datetime.now(UTC)),
-        expected_revision=payload.expected_placement_revision, preview=True)
+        expected_revision=payload.expected_placement_revision, preview=True, adaptive=payload.adapt_availability)
 
 
 def _generate_week_for_user(
@@ -2430,6 +2431,13 @@ def plan_generate_week(
     db: DbSession,
     current_user: CurrentUser,
 ) -> dict:
+    if payload.adapt_availability:
+        from ..selected_date_plans import selected_week_command, validate_request
+        if not current_user.split_preference:
+            raise HTTPException(400, PROFILE_INCOMPLETE_DETAIL)
+        return selected_week_command(db=db, user=current_user, explicit_template_id=payload.template_id,
+            selected_week=validate_request(payload, datetime.now(UTC)), adaptive=True,
+            expected_revision=payload.expected_placement_revision, expected_preview_digest=payload.expected_preview_digest)
     from ..flexible_training import guard_calendar
     guard_calendar(db, current_user.id)
     if not current_user.split_preference or (not current_user.days_available and payload.selected_dates is None):

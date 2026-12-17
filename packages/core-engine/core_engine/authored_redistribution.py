@@ -55,7 +55,7 @@ def _date_context(selected_dates, previous_context, next_context):
 
 
 def redistribute_authored_sessions(source_sessions, adapted_days, *, selected_dates=None,
-        previous_context=None, next_context=None, preserve_grouping=False):
+        previous_context=None, next_context=None, preserve_grouping=False, fixed_slots=()):
     day_count = len(adapted_days)
     if not source_sessions or day_count not in ((2, 3, 4, 5) if selected_dates is not None else (2, 3, 4)):
         bounds = "2–5" if selected_dates is not None else "2–4"
@@ -200,9 +200,21 @@ def redistribute_authored_sessions(source_sessions, adapted_days, *, selected_da
         if len(fixed_cuts) != day_count - 1:
             raise AuthoredAllocationInfeasible("Preserved grouping splits an authored hard relationship")
         candidates = [tuple(fixed_cuts)]
+    # Preserve the exact contiguous source span of every already executed session.
+    fixed = {}
+    for index in fixed_slots:
+        if not 0 <= index < min(len(source_sessions), day_count):
+            raise AuthoredAllocationInfeasible("Keep all started visits in their original positions.")
+        start = sum(len(s["exercises"]) for s in source_sessions[:index])
+        fixed[index] = (start, start + len(source_sessions[index]["exercises"]))
+    offsets = [0]
+    for unit in units:
+        offsets.append(offsets[-1] + len(unit["exercises"]))
     for cuts in candidates:
         candidate_count += 1
         boundaries = (0, *cuts, len(units))
+        if any((offsets[boundaries[i]], offsets[boundaries[i+1]]) != span for i, span in fixed.items()):
+            continue
         actuals = [prefix_sets[boundaries[index + 1]] - prefix_sets[boundaries[index]] for index in range(day_count)]
         if any(
             adapted_days[index].get("max_working_sets") is not None
@@ -264,7 +276,7 @@ def redistribute_authored_sessions(source_sessions, adapted_days, *, selected_da
     if selected_dates is not None:
         trace["selected_date_allocation"] = {
             "policy": deepcopy(DATE_OBJECTIVE),
-            "candidate_count": candidate_count,
+            "candidate_count": candidate_count, "fixed_session_slots": list(fixed_slots),
             "feasible_candidate_count": feasible_count,
             "minimum_rest_rejected_candidate_count": rest_rejections,
             "source_minimum_rest_rules": [{"group_id": group_id, "source_slot_ids": list(members), "minimum_rest_days": rest}

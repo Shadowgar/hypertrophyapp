@@ -1,5 +1,7 @@
 # Bounded plan registry
 
+**P0 owner directive.** [Training recovery](../plans/p0-training-recovery.md) takes priority over other roadmap work and supersedes the whole-week freeze for reviewed adaptive changes. Original workout playback remains available.
+
 One forward roadmap: [M0–M6 milestones](../roadmap/milestones.md). A plan describes a bounded package; its status is independent of desired product approval, ADR status and release acceptance. Old plans retained under [archive](../archive/README.md) or successor notices are not active execution rails.
 
 | Plan | Scope / milestone | Current status / authorization |

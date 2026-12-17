@@ -1,5 +1,7 @@
 # Selected-date scheduling contract
 
+**P0 owner directive.** [Training recovery](../plans/p0-training-recovery.md) takes priority over other roadmap work and supersedes the whole-week freeze for reviewed adaptive changes. Original workout playback remains available.
+
 Status: **Owner-approved actual-date direction; allocator/exception policy Proposed**. Owner: deterministic scheduler and API date/revision validation. M2B runs alongside M2A after relevant identity/fidelity foundations. [ADR-007](../adr/0007-selected-date-scheduling.md).
 
 ## Initial scope and inputs

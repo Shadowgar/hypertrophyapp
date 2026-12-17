@@ -15,7 +15,9 @@ NAMESPACE = UUID("bcb86edc-1d35-4a4d-9b99-adcc32cb7247")
 def identified_sessions(plan: WorkoutPlan, snapshots: dict | None = None) -> list[dict]:
     sessions = []
     for slot, raw in enumerate(plan.payload.get("sessions") or []):
-        occurrence_id = str(uuid5(NAMESPACE, f"{plan.user_id}/{plan.id}/{plan.week_start.isoformat()}/{slot}"))
+        identity = f"{plan.user_id}/{plan.id}/{plan.week_start.isoformat()}/{slot}"
+        attempt = (plan.payload.get("attempt_resets") or {}).get(str(slot))
+        occurrence_id = str(uuid5(NAMESPACE, f"{identity}/{attempt}" if attempt else identity))
         saved = (snapshots or {}).get(occurrence_id)
         session = deepcopy(saved.payload if saved else raw)
         session["workout_occurrence_id"] = occurrence_id

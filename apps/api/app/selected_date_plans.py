@@ -268,13 +268,32 @@ def activation_dependencies(plans, week, progression, generation_input_digest):
 
 def selected_week_command(*, db: Session, user: User, explicit_template_id: str | None,
     selected_week: SelectedWeek, expected_revision: int | None, preview: bool = False,
-    expected_preview_digest: str | None = None) -> dict:
+    expected_preview_digest: str | None = None, adaptive: bool = False) -> dict:
     from .routers.plan import _build_week_plan_runtime_for_user, _current_regenerate_would_replace_with_existing_progress, _list_user_workout_plans
     if not preview:
         lock_history_user(db, user.id)
         db.refresh(user)
-    from .flexible_training import guard_calendar
-    guard_calendar(db, user.id)
+    from .flexible_training import guard_calendar, current_sequence, next_training
+    transfer = current_sequence(db, user.id) if adaptive else None
+    if adaptive and not preview and not expected_preview_digest:
+        raise HTTPException(409, "Preview your availability again before saving.")
+    switch_mode = adaptive and user.schedule_mode == 'flexible'
+    if switch_mode and (selected_week.week_start > selected_week.local_today or explicit_template_id not in AUTHORED):
+        raise HTTPException(409, "Choose an Authored phase and select this week's available dates first.")
+    if transfer:
+        from .flexible_source import native_source
+        if native_source(transfer.program_id)['source_digest'] != transfer.source_digest:
+            raise HTTPException(409, 'The original program changed. Review your saved program before switching.')
+        state = next_training(db, user, transfer)
+        manifest = transfer.source_catalog.get('manifest') or []
+        if not 0 <= transfer.cursor < len(manifest):
+            raise HTTPException(409, "Current program week unavailable. Review or reset your program.")
+        entry = manifest[transfer.cursor]
+        if (state['action'] != 'start' or entry['source_session'] != 1 or
+                explicit_template_id != transfer.program_id or selected_week.week_start > selected_week.local_today):
+            raise HTTPException(409, "Finish the current original week or reset the program before adapting a new week.")
+    elif not switch_mode:
+        guard_calendar(db, user.id)
     if user.scheduling_timezone and user.scheduling_timezone != selected_week.timezone:
         raise HTTPException(409, 'Use your configured scheduling timezone; timezone changes need a separate history policy')
     if not preview:
@@ -327,13 +346,23 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
     prior_revision = int(existing.placement_revision or 0) if existing else 0
     if (prior_revision and expected_revision is None) or (expected_revision is not None and expected_revision != prior_revision):
         raise HTTPException(409, 'Schedule changed; reload the current placement revision')
-    # Includes consent snapshots and undone/completed work. Never infer unstarted
-    # from the absence of effective sets alone.
-    if db.query(WorkoutOccurrence).filter_by(user_id=user.id, week_start=selected_week.week_start).first():
-        raise HTTPException(409, 'This week has an execution or consent snapshot; its dates cannot be regenerated')
-    if existing and _current_regenerate_would_replace_with_existing_progress(db=db, current_user=user,
+    snapshots = db.query(WorkoutOccurrence).filter_by(user_id=user.id, week_start=selected_week.week_start).all()
+    archived = {p.id for p in plans if p.payload.get('program_reset')}
+    snapshots = [row for row in snapshots if row.plan_id not in archived]
+    fixed = ()
+    if snapshots:
+        if not (adaptive and existing and selected_id in AUTHORED and
+                all(row.plan_id == existing.id for row in snapshots)):
+            raise HTTPException(409, 'This week has an execution or consent snapshot; its dates cannot be regenerated')
+        fixed = tuple(sorted(row.session_slot for row in snapshots))
+        for index in fixed:
+            if index >= len(selected_week.dates) or existing.payload['sessions'][index]['date'] != selected_week.dates[index].isoformat():
+                raise HTTPException(409, 'Keep started days selected in their original positions. Change only the remaining dates.')
+    if existing and not fixed and _current_regenerate_would_replace_with_existing_progress(db=db, current_user=user,
         plan_runtime={'record_values': {'week_start': selected_week.week_start, 'payload': existing.payload}}):
         raise HTTPException(409, 'This week has workout progress; its dates cannot be regenerated')
+    if transfer and current_plans:
+        raise HTTPException(409, 'Another calendar plan already occupies this week.')
 
     same_count = bool(existing and len(existing.payload.get('sessions') or []) == len(selected_week.dates))
     generation_input_digest = None
@@ -352,8 +381,11 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
         base = deepcopy(existing.payload)
         values = {'split': existing.split, 'phase': existing.phase}
     else:
-        source_week_index, progression_dependency = resolve_source_successor(
-            plans, selected_week, selected_id)
+        if transfer:
+            source_week_index = entry['source_week']
+        else:
+            source_week_index, progression_dependency = resolve_source_successor(
+                plans, selected_week, selected_id)
         profile_values = {column.key: deepcopy(getattr(user, column.key)) for column in User.__table__.columns}
         profile_values.update(days_available=len(selected_week.dates), selected_program_id=selected_id,
             program_selection_mode=('manual' if selected_id else user.program_selection_mode), active_frequency_adaptation=None)
@@ -381,19 +413,35 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
     try:
         placed = place_on_selected_dates(base, selected_week, placement_revision=revision,
             previous_context=previous, next_context=following,
-            preserve_grouping=same_count or selected_id not in AUTHORED or (existing is None and len(selected_week.dates) == 5))
+            fixed_slots=fixed, preserve_grouping=same_count or selected_id not in AUTHORED or (existing is None and len(selected_week.dates) == 5))
     except SelectedDateError as exc:
         raise HTTPException(409, str(exc)) from exc
     if selected_week.dates[0] < selected_week.local_today:
         placed['schedule']['spacing']['warnings'].append('Elapsed selected dates are placements only; no performed history is created.')
     placed['schedule']['activation_dependencies'] = activation_dependencies(
         plans, selected_week, progression_dependency, generation_input_digest)
+    if switch_mode:
+        placed['schedule']['activation_dependencies']['switch_mode'] = 'flexible_to_selected_dates'
+    if transfer:
+        placed['schedule']['activation_dependencies']['sequence'] = [transfer.id, transfer.revision, transfer.cursor]
+    if fixed and not same_count:
+        # Keep immutable occurrences. A changed grouping needs fresh identities
+        # for the remaining slots, even when a session keeps the same offset.
+        attempts = dict(existing.payload.get('attempt_resets') or {})
+        for index in range(len(placed['sessions'])):
+            if index not in fixed:
+                attempts[str(index)] = f"placement-{revision}"
+        placed['attempt_resets'] = attempts
+    if fixed:
+        placed['schedule']['activation_dependencies']['protected_slots'] = list(fixed)
+        placed['schedule']['revision_policy'] = 'preserve-started-slots-v1'
     if progression_dependency:
         placed['schedule']['source_progression'] = progression_dependency
     elif existing and existing.payload.get('schedule', {}).get('source_progression'):
         placed['schedule']['source_progression'] = deepcopy(existing.payload['schedule']['source_progression'])
-    placed['schedule']['revision_policy'] = 'unstarted-placement-v1; execution/consent freezes the week'
-    if existing and not same_count:
+    if not fixed:
+        placed['schedule']['revision_policy'] = 'unstarted-placement-v1; execution/consent freezes the week'
+    if existing and not same_count and not fixed:
         placed['schedule']['replaces_plan_id'] = existing.id
     digest = preview_content_digest(placed)
     placed['schedule']['preview_digest'] = digest
@@ -402,7 +450,13 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
         raise HTTPException(409, 'Preview content changed; review the schedule again before activating')
     if preview:
         return placed
-    if existing and same_count:
+    if transfer:
+        transfer.state = 'retired'
+        transfer.revision += 1
+    if switch_mode or transfer:
+        user.schedule_mode = 'calendar'
+        user.expected_sessions_per_week = None
+    if existing and (same_count or fixed):
         record = existing
         record.payload = placed
     else:
@@ -420,6 +474,8 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
     if selected_week.week_start == selected_week.local_today - timedelta(days=selected_week.local_today.weekday()):
         user.days_available = len(selected_week.dates)
         user.selected_program_id = selected_id
+        if adaptive and explicit_template_id:
+            user.program_selection_mode = 'manual'
     db.commit()
     db.refresh(record)
     return identified_plans(db, [record])[0].payload

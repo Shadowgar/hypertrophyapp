@@ -1,5 +1,7 @@
 # Proposed milestone roadmap
 
+**P0 owner directive.** [Training recovery](../plans/p0-training-recovery.md) takes priority over other roadmap work and supersedes the whole-week freeze for reviewed adaptive changes. Original workout playback remains available.
+
 Owner review: 2026-09-28 approved overall direction subject to corrections and explicitly directed parallel load/date tracks. **Technical packages Proposed; each milestone’s release owner acceptance Pending.** [Catalog](../requirements/catalog.md) contains 80 requirements; [traceability](../requirements/traceability.md) separates implementation and evidence from approval. [Current state](../architecture/current-state.md) preserves the audited baseline and failures.
 
 ## M0: independent stabilization packages

@@ -73,7 +73,7 @@ def place_on_selected_dates(
     plan: dict, selected: SelectedWeek, *, placement_revision: int,
     previous_date: date | None = None, next_date: date | None = None,
     previous_context: dict | None = None, next_context: dict | None = None,
-    preserve_grouping: bool = False,
+    preserve_grouping: bool = False, fixed_slots: tuple[int, ...] = (),
 ) -> dict:
     """Allocate complete ordered work to local dates, or retain frozen grouping on reschedule."""
     sessions = plan.get("sessions") or []
@@ -92,7 +92,7 @@ def place_on_selected_dates(
     try:
         allocated, allocation_trace = redistribute_authored_sessions(sessions, adapted_days,
             selected_dates=selected.dates, previous_context=previous_context, next_context=next_context,
-            preserve_grouping=preserve_grouping)
+            preserve_grouping=preserve_grouping, fixed_slots=fixed_slots)
     except AuthoredAllocationInfeasible as exc:
         raise SelectedDateError(str(exc)) from exc
     allocation = allocation_trace["selected_date_allocation"]
@@ -130,6 +130,8 @@ def place_on_selected_dates(
         session["schedule_timezone"] = selected.timezone
         session["placement_revision"] = placement_revision
 
+    for index in fixed_slots:
+        result["sessions"][index] = deepcopy(sessions[index])
     neighboring = [previous_date, *selected.dates, next_date]
     gaps = [(right - left).days for left, right in zip(neighboring, neighboring[1:])
             if left is not None and right is not None]

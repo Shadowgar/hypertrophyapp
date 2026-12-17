@@ -12,16 +12,24 @@ type WorkoutWorkloadProps = {
   exercises: Array<{ sets: number }>;
   timeBudgetMinutes?: number | null;
   mode?: WorkloadMode;
+  compact?: boolean;
 };
 
 /** Factual planned dose and time uncertainty; this is not a duration estimator. */
-export function WorkoutWorkload({ exercises, timeBudgetMinutes, mode = "unknown" }: WorkoutWorkloadProps) {
+export function WorkoutWorkload({ exercises, timeBudgetMinutes, compact, mode = "unknown" }: WorkoutWorkloadProps) {
   const workingSets = exercises.reduce((total, exercise) => total + exercise.sets, 0);
   const hasTimeGoal = typeof timeBudgetMinutes === "number" && Number.isFinite(timeBudgetMinutes) && timeBudgetMinutes > 0;
 
   const goalLabel = hasTimeGoal ? `Your session-time goal: ${timeBudgetMinutes} minutes.`
     : timeBudgetMinutes === null ? "No session-time goal saved." : "Session-time goal unavailable.";
 
+  if (compact) return <div aria-label="Workout workload and time" className="space-y-1 text-sm">
+    <p>{exercises.length} {exercises.length === 1 ? "exercise" : "exercises"} · {workingSets} planned working sets</p>
+    <details><summary>Time and availability</summary>
+      <p>{goalLabel} Duration is unknown. This visit may exceed your available time.</p>
+      {mode==="authored" && <a href="#week-program-dates" className="underline">Review 2–5 selected visits</a>}
+    </details>
+  </div>;
   return <div className="space-y-2 rounded-md border border-amber-600/40 p-3 text-sm" aria-label="Workout workload and time">
     <p className="font-semibold">{exercises.length} {exercises.length === 1 ? "exercise" : "exercises"} · {workingSets} planned working sets</p>
     <p>{goalLabel} Duration is unknown; these counts are not a calibrated time estimate.</p>
