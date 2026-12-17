@@ -173,3 +173,49 @@ def test_move_missed_day_after_completed_monday(scenario, monkeypatch):
     assert sum(e['sets'] for s in moved['sessions'] for e in s['exercises']) == 88
     with SessionLocal() as db:
         assert before and before == {row.id for row in db.query(WorkoutSetLog).filter_by(user_id=uid)}
+        from app.customized_source_calendar import _frozen_placement_matches
+        plan = db.query(WorkoutPlan).filter_by(user_id=uid).one()
+        saved = db.query(WorkoutOccurrence).filter_by(user_id=uid).one()
+        assert _frozen_placement_matches(vars(plan), vars(saved))
+        assert not _frozen_placement_matches(vars(plan), {**vars(saved), 'id': str(uuid4())})
+        plan.payload['sessions'][0]['exercises'][0]['sets'] += 1
+        assert not _frozen_placement_matches(vars(plan), vars(saved))
+
+
+def test_cancel_generated_replays_previous_progression(scenario, monkeypatch):
+    from app import training_controls
+    from test_workout_history_corrections import progression, plan, submission, log as save
+    uid, headers, client = scenario
+    prior = plan(uid, date(2026, 12, 7))
+    assert save(client, headers, prior, submission(prior)).status_code == 200
+    baseline = progression(uid)
+    current = plan(uid, MONDAY)
+    assert save(client, headers, current, submission(current)).status_code == 200
+    assert progression(uid) != baseline
+    monkeypatch.setattr(training_controls, '_current', lambda db, user: current['workout_occurrence_id'])
+    result = confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT')
+    assert result.status_code == 200, result.text
+    assert progression(uid) == baseline
+
+
+def test_customized_reset_binds_and_deletes_only_owned_records(scenario, monkeypatch):
+    from sqlalchemy import text
+    from app.database import engine
+    from types import SimpleNamespace
+    from app import training_controls as controls
+    uid, _, _ = scenario
+    with engine.connect() as connection, SessionLocal(bind=connection) as db:
+        assert db.get_bind().dialect.name == 'sqlite'
+        monkeypatch.setattr(controls, '_customized_enabled', lambda session: True)
+        user = db.get(User, uid)
+        for table in ('commands', 'events', 'heads'):
+            db.execute(text(f'CREATE TEMP TABLE customized_candidate_{table} (subject,request_key,proposal_id,revision)'))
+            db.execute(text(f"INSERT INTO customized_candidate_{table} VALUES (:uid,'a','p',1),('other','b','p',1)"), {'uid': uid})
+        before = controls.review(db, user, 'all')
+        db.execute(text('UPDATE customized_candidate_heads SET revision=2 WHERE subject=:uid'), {'uid': uid})
+        current = controls.review(db, user, 'all')
+        assert current['digest'] != before['digest']
+        controls.execute(db, user, SimpleNamespace(**current, confirmation='DELETE TRAINING'))
+        for statement in controls.CUSTOMIZED:
+            assert db.execute(statement, {'uid': uid}).all() == []
+            assert len(db.execute(statement, {'uid': 'other'}).all()) == 1

@@ -435,6 +435,12 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
     if fixed:
         placed['schedule']['activation_dependencies']['protected_slots'] = list(fixed)
         placed['schedule']['revision_policy'] = 'preserve-started-slots-v1'
+        from core_engine.customized.audit import content_hash
+        placed['schedule']['retained_placements'] = {
+            str(row.session_slot): [row.id, row.placement_revision,
+                content_hash(placed['sessions'][row.session_slot]), content_hash(row.payload)]
+            for row in snapshots
+        }
     if progression_dependency:
         placed['schedule']['source_progression'] = progression_dependency
     elif existing and existing.payload.get('schedule', {}).get('source_progression'):

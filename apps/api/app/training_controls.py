@@ -3,6 +3,9 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy import text
+from core_engine.authored_constraints import requires_receipt_tracking
+from .workout_history import rebuild_exercise_state, invalidate_history_advice
 from . import models as m
 from .flexible_training import current_sequence, digest, lock_user, next_training, _coverage, _rows
 from .selected_date_plans import local_week, active_selected_plans
@@ -15,6 +18,42 @@ TRAINING = (m.WorkoutLogCommand, m.WorkoutSessionState, m.WorkoutSetLog,
             m.TrainingSequenceCommand, m.WorkoutOccurrence, m.TrainingSequence,
             m.WorkoutPlan, m.CoachingRecommendation)
 PHRASES = {'cancel': 'CANCEL WORKOUT', 'program': 'RESET PROGRAM', 'all': 'DELETE TRAINING'}
+
+
+# Migration 0022 owns these PostgreSQL-only records outside ORM metadata.
+CUSTOMIZED = (
+    text('SELECT * FROM customized_candidate_commands WHERE subject=:uid ORDER BY request_key'),
+    text('SELECT * FROM customized_candidate_heads WHERE subject=:uid ORDER BY proposal_id'),
+    text('SELECT * FROM customized_candidate_events WHERE subject=:uid ORDER BY proposal_id,revision'),
+)
+CLEAR_CUSTOMIZED = (
+    text('DELETE FROM customized_candidate_commands WHERE subject=:uid'),
+    text('DELETE FROM customized_candidate_heads WHERE subject=:uid'),
+    text('DELETE FROM customized_candidate_events WHERE subject=:uid'),
+)
+
+
+def _customized_enabled(db):
+    return db.get_bind().dialect.name == 'postgresql'
+
+
+def _discard_progression(db, uid, oid):
+    # Replay with the cancelled receipts voided before removing them. The first
+    # receipt can carry a baseline predating all replayable history.
+    records = _owned(db, m.WorkoutSetLog, uid).filter_by(workout_occurrence_id=oid).all()
+    now = datetime.now(UTC).replace(tzinfo=None)
+    affected = set()
+    for record in records:
+        context = record.replay_context or {}
+        if context.get('version') == 1 and not requires_receipt_tracking(context.get('planned_exercise')):
+            affected.add(record.primary_exercise_id)
+            record.voided_at = record.voided_at or now
+    if records:
+        invalidate_history_advice(db, min(records, key=lambda row: row.created_at), now)
+    db.flush()
+    for exercise in sorted(affected):
+        rebuild_exercise_state(db, user_id=uid, primary_exercise_id=exercise)
+    db.flush()
 
 
 def _owned(db, model, uid):
@@ -51,6 +90,9 @@ def review(db, user, action):
             columns = list(model.__table__.columns)
         inventory[model.__tablename__] = [digest(tuple(row)) for row in
             db.query(*columns).filter(model.user_id == uid).order_by(model.id)]
+    if action == 'all' and _customized_enabled(db):
+        inventory['customized'] = [[digest(tuple(row)) for row in db.execute(query, {'uid': uid})]
+                                   for query in CUSTOMIZED]
     sets = _rows(db, uid, oid)
     return {'action': action, 'occurrence_id': oid, 'sets': len(sets),
             'digest': digest([uid, action, oid, user.selected_program_id, inventory])}
@@ -73,6 +115,7 @@ def execute(db, user, payload):
             sequence.revision += 1
             occurrence.execution_state = 'planned'
             occurrence.execution_context = None
+        _discard_progression(db, uid, oid)
         for model in (m.WorkoutLogCommand, m.WorkoutSessionState, m.WorkoutSetLog, m.AuthoredInitialCalibration):
             _owned(db, model, uid).filter_by(workout_occurrence_id=oid).delete(synchronize_session=False)
         if occurrence and not occurrence.sequence_id:
@@ -86,6 +129,13 @@ def execute(db, user, payload):
         rebuild_authored_load_state(db, user=user)
     else:
         if payload.action == 'all':
+            if _customized_enabled(db):
+                for statement in CLEAR_CUSTOMIZED:
+                    db.execute(statement, {'uid': uid})
+            for cycle in _owned(db, m.WeeklyReviewCycle, uid):
+                cycle.faults = {}
+                cycle.adjustments = {}
+                cycle.summary = {'history_invalidated_at': datetime.now(UTC).isoformat()}
             for model in TRAINING:
                 _owned(db, model, uid).delete(synchronize_session=False)
         else:
