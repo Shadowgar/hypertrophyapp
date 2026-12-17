@@ -351,8 +351,13 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
     snapshots = [row for row in snapshots if row.plan_id not in archived]
     fixed = ()
     if snapshots:
-        if not (adaptive and existing and selected_id in AUTHORED and
-                all(row.plan_id == existing.id for row in snapshots)):
+        if not (adaptive and existing and existing in active and selected_id in AUTHORED and prior_revision and
+                all(row.plan_id == existing.id and row.scheduled_date and row.placement_revision
+                    and row.schedule_timezone == selected_week.timezone
+                    and 0 <= row.session_slot < len(existing.payload['sessions'])
+                    and row.scheduled_date.isoformat() == existing.payload['sessions'][row.session_slot].get('scheduled_date')
+                    and row.placement_revision == existing.payload['sessions'][row.session_slot].get('placement_revision')
+                    for row in snapshots)):
             raise HTTPException(409, 'This week has an execution or consent snapshot; its dates cannot be regenerated')
         fixed = tuple(sorted(row.session_slot for row in snapshots))
         for index in fixed:

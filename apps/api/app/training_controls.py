@@ -53,7 +53,7 @@ def _discard_progression(db, uid, oid):
         invalidate_history_advice(db, min(records, key=lambda row: row.created_at), now)
     db.flush()
     for exercise in sorted(affected):
-        rebuild_exercise_state(db, user_id=uid, primary_exercise_id=exercise)
+        rebuild_exercise_state(db, user_id=uid, primary_exercise_id=exercise, discarding_occurrence=oid)
     db.flush()
 
 

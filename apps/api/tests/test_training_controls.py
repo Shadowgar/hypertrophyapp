@@ -235,3 +235,33 @@ def test_customized_reset_binds_and_deletes_only_owned_records(scenario, monkeyp
         for statement in controls.CUSTOMIZED:
             assert db.execute(statement, {'uid': uid}).all() == []
             assert len(db.execute(statement, {'uid': 'other'}).all()) == 1
+
+
+def test_cancel_earliest_set_then_undo_later_exposure(scenario, monkeypatch):
+    from app import training_controls
+    from test_workout_history_corrections import progression, plan, submission, log as save, undo
+    uid, headers, client = scenario
+    first = plan(uid, MONDAY)
+    later = plan(uid, date(2026, 12, 21))
+    baseline = progression(uid)
+    for visit in (first, later):
+        assert save(client, headers, visit, submission(visit)).status_code == 200
+    monkeypatch.setattr(training_controls, '_current', lambda db, user: first['workout_occurrence_id'])
+    assert confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT').status_code == 200
+    assert progression(uid)['exposure_count'] == 1
+    assert undo(client, headers, later).status_code == 200
+    assert progression(uid) == baseline
+
+
+def test_started_undated_snapshot_cannot_be_converted(scenario, monkeypatch):
+    uid, headers, client = scenario
+    fixed_clock(monkeypatch, datetime(2026, 12, 14, 16, tzinfo=UTC))
+    first = schedule(client, headers, (0, 2, 4))['sessions'][0]
+    log(client, headers, first, expected_placement_revision=1)
+    with SessionLocal() as db:
+        row = db.get(WorkoutOccurrence, first['workout_occurrence_id'])
+        row.placement_revision = row.scheduled_date = row.schedule_timezone = None
+        db.commit()
+    body = {**request_dates(MONDAY, (0, 3, 5), revision=1), 'adapt_availability': True}
+    response = client.post('/plan/selected-dates/preview', headers=headers, json=body)
+    assert response.status_code == 409 and 'snapshot' in response.text
