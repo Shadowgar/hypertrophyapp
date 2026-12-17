@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, getToken } from "@/lib/api";
+import { clearTraining } from "@/lib/workout-identity";
 import { accountScope } from "@/lib/appearance";
 
 const actions = {
@@ -10,18 +11,6 @@ const actions = {
   all: ["Reset all training data", "DELETE TRAINING", "Permanently delete all programs, schedules, workouts, saved sets, training records and progress for your account. Your profile, equipment and health entries stay saved."],
 } as const;
 type Action = keyof typeof actions;
-
-function clearTraining(scope: string, occurrence: string | null) {
-  for (const storage of [localStorage, sessionStorage]) {
-    const prefix = "hypertrophy_occurrence_v3:" + scope + ":";
-    for (const key of Object.keys(storage)) {
-      const owned = key.startsWith(prefix) || key.startsWith("hypertrophy_occurrence_v2:command:" + prefix);
-      const lifecycle = ["hypertrophy_training_v1:", "hypertrophy_training_enroll_v1:"].some(
-        base => key === base + scope || key === base + scope + ":payload");
-      if ((owned && (!occurrence || key.includes(":" + occurrence))) || lifecycle) storage.removeItem(key);
-    }
-  }
-}
 
 export function TrainingControls() {
   const [review, setReview] = useState<{action: Action; token: string; digest: string; sets: number} | null>(null);

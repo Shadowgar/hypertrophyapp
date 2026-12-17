@@ -98,3 +98,27 @@ export function acknowledgeLogCommand(key: string): void {
   try { localStorage.removeItem(key); } catch { /* memory fallback */ }
   try { localStorage.removeItem(`${key}:payload`); } catch { /* memory fallback */ }
 }
+
+export function clearTraining(scope: string, occurrence: string | null) {
+  const undo = "hypertrophy_undo_recovery_v1:" + scope;
+  if (!occurrence || pendingLogPayload<{workoutId: string}>(undo)?.workoutId === occurrence) {
+    acknowledgeLogCommand(undo);
+  }
+  const prefix = "hypertrophy_occurrence_v3:" + scope + ":";
+  const command = "hypertrophy_occurrence_v2:command:" + prefix;
+  function matches(key: string) {
+    const rest = key.startsWith(prefix) ? key.slice(prefix.length) :
+      key.startsWith(command) ? key.slice(command.length) : null;
+    return rest !== null && (!occurrence || rest.split(":")[1] === occurrence);
+  }
+  for (const key of new Set([...memoryPayloads.keys(), ...memoryCommands.keys()])) {
+    if (matches(key)) acknowledgeLogCommand(key);
+  }
+  for (const storage of [localStorage, sessionStorage]) {
+    for (const key of Object.keys(storage)) {
+      const lifecycle = ["hypertrophy_training_v1:", "hypertrophy_training_enroll_v1:"].some(
+        base => key === base + scope || key === base + scope + ":payload");
+      if (matches(key) || lifecycle) storage.removeItem(key);
+    }
+  }
+}
