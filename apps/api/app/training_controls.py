@@ -9,7 +9,7 @@ from .workout_history import rebuild_exercise_state, invalidate_history_advice
 from . import models as m
 from .flexible_training import current_sequence, digest, lock_user, next_training, _coverage, _rows
 from .selected_date_plans import local_week, active_selected_plans
-from .workout_identity import identified_sessions
+from .workout_identity import identified_sessions, resolve_occurrence
 from .workout_load_state import rebuild_authored_load_state
 
 # Dependents precede their parents. Account, equipment, check-ins and health stay intact.
@@ -118,13 +118,21 @@ def execute(db, user, payload):
         _discard_progression(db, uid, oid)
         for model in (m.WorkoutLogCommand, m.WorkoutSessionState, m.WorkoutSetLog, m.AuthoredInitialCalibration):
             _owned(db, model, uid).filter_by(workout_occurrence_id=oid).delete(synchronize_session=False)
-        if occurrence and not occurrence.sequence_id:
+        persisted = occurrence is not None
+        if not persisted:
+            # Before the first request there is only a projected calendar slot.
+            # Resolve its current identity without persisting a new snapshot.
+            _, monday = local_week(user.scheduling_timezone or 'UTC', datetime.now(UTC))
+            plans = active_selected_plans(_owned(db, m.WorkoutPlan, uid).filter_by(week_start=monday).all(), monday)
+            occurrence, _ = resolve_occurrence(db, uid, oid, plans)
+        if not occurrence.sequence_id:
             # Retire the attempt identity so a delayed write cannot restore its sets.
             plan = _owned(db, m.WorkoutPlan, uid).filter_by(id=occurrence.plan_id).one()
             resets = dict(plan.payload.get('attempt_resets') or {})
             resets[str(occurrence.session_slot)] = str(uuid4())
             plan.payload = {**plan.payload, 'attempt_resets': resets}
-            db.delete(occurrence)
+            if persisted:
+                db.delete(occurrence)
         db.flush()
         rebuild_authored_load_state(db, user=user)
     else:

@@ -19,7 +19,7 @@ from core_engine.selected_date_scheduler import SelectedDateError, SelectedWeek,
 from .models import User, WorkoutOccurrence, WorkoutPlan
 from .program_loader import resolve_selected_program_binding_id
 from .workout_history import lock_history_user
-from .workout_identity import identified_plans
+from .workout_identity import retained_source_digest, identified_plans
 
 SELECTED_MODE = 'selected_dates_v1'
 AUTHORED = {'pure_bodybuilding_phase_1_full_body', 'pure_bodybuilding_phase_2_full_body'}
@@ -438,7 +438,7 @@ def selected_week_command(*, db: Session, user: User, explicit_template_id: str 
         from core_engine.customized.audit import content_hash
         placed['schedule']['retained_placements'] = {
             str(row.session_slot): [row.id, row.placement_revision,
-                content_hash(placed['sessions'][row.session_slot]), content_hash(row.payload)]
+                content_hash(placed['sessions'][row.session_slot]), retained_source_digest(row.payload)]
             for row in snapshots
         }
     if progression_dependency:

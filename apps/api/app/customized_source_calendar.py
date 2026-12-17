@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
 from sqlalchemy import select,or_
 from core_engine.customized.audit import content_hash
 from .models import WorkoutPlan,WorkoutOccurrence,WorkoutSetLog,WorkoutLogCommand,WorkoutSessionState
-from .workout_identity import identified_sessions
+from .workout_identity import retained_source_digest, identified_sessions
 from .customized_staging_schedule import CalendarWindow,CalendarOccurrence,WeekCoverage,SOURCE_CONTRACT
 from .customized_lifecycle_models import LifecycleError
 
@@ -52,7 +52,7 @@ def _frozen_placement_matches(row,snapshot):
             return (revision < row['placement_revision']
                 and schedule.get('revision_policy')=='preserve-started-slots-v1'
                 and (schedule.get('retained_placements') or {}).get(str(slot))==
-                    [snapshot['id'],revision,content_hash(current),content_hash(frozen)])
+                    [snapshot['id'],revision,content_hash(current),retained_source_digest(frozen)])
         if prescription(current)!=prescription(frozen):return False
         if revision==row['placement_revision']:return True
         if revision>row['placement_revision']:return False

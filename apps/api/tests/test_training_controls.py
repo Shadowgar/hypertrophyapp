@@ -138,7 +138,10 @@ def test_optional_frequency_without_enrollment_and_calendar_cancel(scenario, mon
     from app import selected_date_plans
     monkeypatch.setattr(training_controls, 'datetime', selected_date_plans.datetime)
     plan = schedule(client, headers, (0, 3, 5))
-    first = plan['sessions'][0]
+    projected = plan['sessions'][0]
+    assert confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT').status_code == 200
+    first = client.get('/workout/today', headers=headers).json()
+    assert first['workout_occurrence_id'] != projected['workout_occurrence_id']
     log(client, headers, first, expected_placement_revision=1)
     assert confirm(client, headers, reviewed(client, headers, 'cancel'), 'CANCEL WORKOUT').status_code == 200
     current = client.get('/workout/today', headers=headers).json()
@@ -178,6 +181,11 @@ def test_move_missed_day_after_completed_monday(scenario, monkeypatch):
         saved = db.query(WorkoutOccurrence).filter_by(user_id=uid).one()
         assert _frozen_placement_matches(vars(plan), vars(saved))
         assert not _frozen_placement_matches(vars(plan), {**vars(saved), 'id': str(uuid4())})
+        saved.payload['exercises'][1]['authored_constraint'] = {'status': 'declined'}
+        assert _frozen_placement_matches(vars(plan), vars(saved))
+        saved.payload['exercises'][1]['sets'] += 1
+        assert not _frozen_placement_matches(vars(plan), vars(saved))
+        saved.payload['exercises'][1]['sets'] -= 1
         plan.payload['sessions'][0]['exercises'][0]['sets'] += 1
         assert not _frozen_placement_matches(vars(plan), vars(saved))
 

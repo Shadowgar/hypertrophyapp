@@ -12,6 +12,14 @@ from .models import WorkoutOccurrence, WorkoutPlan
 NAMESPACE = UUID("bcb86edc-1d35-4a4d-9b99-adcc32cb7247")
 
 
+def retained_source_digest(session):
+    """Bind the source independently of the occurrence consent ledger."""
+    from core_engine.customized.audit import content_hash
+    consent = {'performed_variant', 'substitution_consent', 'authored_constraint', 'substitution_decisions'}
+    exercises = [{k: v for k, v in exercise.items() if k not in consent} for exercise in session['exercises']]
+    return content_hash({**session, 'exercises': exercises})
+
+
 def identified_sessions(plan: WorkoutPlan, snapshots: dict | None = None) -> list[dict]:
     sessions = []
     for slot, raw in enumerate(plan.payload.get("sessions") or []):
