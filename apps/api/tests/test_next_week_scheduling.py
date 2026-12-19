@@ -55,13 +55,62 @@ def test_preview_activate_and_revisit_correct_successor_without_consuming_twice(
     assert today.status_code == 404 and today.json()['detail'] == 'No workout scheduled today'
 
 
-def test_next_week_without_predecessor_conflicts_and_does_not_persist(week):
+@pytest.mark.parametrize('offset', [0, 7])
+@pytest.mark.parametrize('reset', [None, 'program', 'all'])
+def test_fresh_enrollment_preview_activate_and_log_week_one(week, monkeypatch, offset, reset):
+    from app.models import WorkoutSetLog
+    from test_training_controls import reviewed, confirm, log
     user_id, headers, client = week
-    result = client.post('/plan/selected-dates/preview', headers=headers, json=request_dates(MONDAY+timedelta(days=7)))
+    if reset:
+        old = activate(client, headers, request_dates(MONDAY)).json()
+        log(client, headers, old['sessions'][0])
+        phrase = 'RESET PROGRAM' if reset == 'program' else 'DELETE TRAINING'
+        result = confirm(client, headers, reviewed(client, headers, reset), phrase)
+        assert result.status_code == 200, result.text
+    with SessionLocal() as db:
+        before = {p.id: deepcopy(p.payload) for p in db.query(WorkoutPlan).filter_by(user_id=user_id)}
+    request = {**request_dates(MONDAY + timedelta(days=offset)), 'adapt_availability': True}
+    preview = client.post('/plan/selected-dates/preview', headers=headers, json=request)
+    assert preview.status_code == 200, preview.text
+    data = preview.json()
+    assert data['mesocycle']['authored_week_index'] == 1
+    assert {e['source_lineage']['source_week'] for s in data['sessions'] for e in s['exercises']} == {1}
+    assert sum(e['sets'] for s in data['sessions'] for e in s['exercises']) == 88
+    with SessionLocal() as db:
+        assert {p.id: p.payload for p in db.query(WorkoutPlan).filter_by(user_id=user_id)} == before
+    activated = client.post('/plan/generate-week', headers=headers,
+        json={**request, 'expected_preview_digest': data['schedule']['preview_digest']})
+    assert activated.status_code == 200, activated.text
+    saved = activated.json()
+    assert saved['mesocycle']['authored_week_index'] == 1
+    assert sum(e['sets'] for s in saved['sessions'] for e in s['exercises']) == 88
+    assert [s['scheduled_date'] for s in saved['sessions']] == request['selected_dates']
+    fixed_clock(monkeypatch, datetime.combine(date.fromisoformat(request['selected_dates'][0]),
+        datetime.min.time(), tzinfo=UTC) + timedelta(hours=16))
+    today = client.get('/workout/today', headers=headers)
+    assert today.status_code == 200, today.text
+    assert today.json()['workout_occurrence_id'] == saved['sessions'][0]['workout_occurrence_id']
+    log(client, headers, saved['sessions'][0], expected_placement_revision=1)
+    assert client.get('/workout/today', headers=headers).json()['exercises'][0]['completed_sets'] == 1
+    with SessionLocal() as db:
+        assert db.query(WorkoutSetLog).filter_by(user_id=user_id).count() == (2 if reset == 'program' else 1)
+        assert all(db.get(WorkoutPlan, key).payload == value for key, value in before.items())
+
+
+def test_existing_gap_is_not_fresh_next_week_enrollment(week):
+    user_id, headers, client = week
+    assert activate(client, headers, request_dates(MONDAY)).status_code == 200
+    with SessionLocal() as db:
+        row = db.query(WorkoutPlan).filter_by(user_id=user_id).one()
+        row.week_start = MONDAY - timedelta(days=7)
+        db.commit()
+        before = deepcopy(row.payload)
+    result = client.post('/plan/selected-dates/preview', headers=headers,
+        json=request_dates(MONDAY + timedelta(days=7)))
     assert result.status_code == 409, result.text
     assert result.json()['detail']['code'] == 'training_recovery_required'
     with SessionLocal() as db:
-        assert db.query(WorkoutPlan).filter_by(user_id=user_id).count() == 0
+        assert db.query(WorkoutPlan).filter_by(user_id=user_id).one().payload == before
 
 
 def test_predecessor_revision_invalidates_future_preview_but_not_activated_plan(week):

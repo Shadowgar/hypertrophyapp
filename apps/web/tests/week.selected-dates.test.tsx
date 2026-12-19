@@ -315,3 +315,34 @@ test('recognized historical scheduling conflicts lead to recovery instead of ret
   expect(screen.queryByRole('button', {name:'Retry preview'})).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name:'Activate selected dates'})).not.toBeInTheDocument();
 });
+
+test.each([false, true])('fresh enrollment exposes activation without recovery, next week=%s', async nextWeek => {
+  const originalFetch = globalThis.fetch;
+  const dates = nextWeek ? ['2026-10-13', '2026-10-16', '2026-10-18'] : selected;
+  const monday = nextWeek ? '2026-10-12' : '2026-10-05';
+  const freshPlan = { ...plan, week_start: monday, sessions: plan.sessions.map((s, i) => ({ ...s, date: dates[i] })) };
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = String(input);
+    if (url.includes('/plan/scheduling-context?') && url.includes('week_offset=1')) return Response.json({ ...context, week_start: monday });
+    if (url.endsWith('/plan/selected-dates/preview')) {
+      writes.push({ path: url, body: JSON.parse(String(init?.body)) });
+      return Response.json({ ...freshPlan, schedule: { ...plan.schedule, preview_digest: digest } });
+    }
+    return originalFetch(input, init);
+  });
+  render(<WeekPage />);
+  await screen.findByRole('checkbox', { name: 'Tue, Oct 6' });
+  if (nextWeek) fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+  for (const name of nextWeek ? ['Tue, Oct 13', 'Fri, Oct 16', 'Sun, Oct 18'] : ['Tue, Oct 6', 'Fri, Oct 9', 'Sun, Oct 11']) {
+    fireEvent.click(await screen.findByRole('checkbox', { name }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Preview selected dates' }));
+  const activation = await screen.findByRole('button', { name: 'Activate selected dates' });
+  expect(activation).toBeEnabled();
+  expect(screen.queryByRole('link', { name: 'Review earlier workouts' })).not.toBeInTheDocument();
+  expect(writes).toHaveLength(1);
+  fireEvent.click(activation);
+  await waitFor(() => expect(writes.filter(w => w.path.endsWith('/plan/generate-week'))).toHaveLength(1));
+  expect(writes[1].body).toMatchObject({ week_start: monday, selected_dates: dates, expected_preview_digest: digest });
+  await screen.findByText(/Selected dates activated/);
+});

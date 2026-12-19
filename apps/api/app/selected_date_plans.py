@@ -198,10 +198,18 @@ def recovery_conflict(diagnostic, message='Review your saved training to choose 
 def resolve_source_successor(plans: list[WorkoutPlan], week: SelectedWeek, selected_id: str | None):
     """Reserve the next authored ordinal from saved source identity, without writes.
 
-    A future reservation requires a current saved program. Gaps, multiple
-    programs, unknown source ordinals and sequence exhaustion require review.
+    Fresh enrollment starts at source Week 1 in either admitted calendar week.
+    Continuation requires a saved predecessor; gaps, multiple programs, unknown
+    source ordinals and sequence exhaustion require review.
     """
     from .program_loader import load_program_template
+    # Reset retires saved plans without erasing their history. Only an empty
+    # live inventory is fresh enrollment; an older/different live program must
+    # still pass the continuation protections below.
+    live = [p for p in plans
+        if not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded')]
+    if selected_id in AUTHORED and not live:
+        return 1, None
     if any(p.week_start > week.week_start
         and not (p.payload.get('schedule') or {}).get('mode', '').startswith('selected_dates_superseded') for p in plans):
         raise recovery_conflict('Later saved program reservations require progression reconciliation')
